@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using EcoElectry.Unity.Bootstrap;
 using EcoElectry.Unity.Levels;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -78,7 +79,9 @@ namespace EcoElectry.Unity.Player
             if (volume != null && volume.profile.TryGet<FilmGrain>(out grain))
             {
                 defaultGrainLevel = Mathf.RoundToInt(grain.intensity.value * 100f);
-                grainLevel = Mathf.Clamp(PlayerPrefs.GetInt(this.grainPreferenceKey, defaultGrainLevel), 0, 100);
+                int savedSceneLevel = PlayerPrefs.GetInt(this.grainPreferenceKey, defaultGrainLevel);
+                int preference = Mathf.Clamp(GamePreferences.Read(GamePreferences.Grain, 0), 0, 5);
+                grainLevel = preference == 0 ? Mathf.Clamp(savedSceneLevel, 0, 100) : (preference - 1) * 25;
                 ApplyGrain();
             }
         }
@@ -95,10 +98,14 @@ namespace EcoElectry.Unity.Player
             changed = false;
         }
 
+        private static GUIStyle imageTitle;
+        private static GUIStyle sliderThumb;
+        private static Texture2D imageBackdrop;
+
         internal void Draw(string closeKey)
         {
             const float width = 360f;
-            float height = grain != null ? 178f : 114f;
+            float height = grain != null ? 226f : 162f;
             float scale = Mathf.Min(Mathf.Clamp(Screen.height / 640f, 0.85f, 1.6f),
                 Screen.width / (width + 24f), Screen.height / (height + 48f));
             var matrix = GUI.matrix;
@@ -106,19 +113,22 @@ namespace EcoElectry.Unity.Player
 
             float x = (Screen.width / scale - width) * 0.5f;
             float y = Screen.height / scale - height - 24f;
-            var color = GUI.color;
-            GUI.color = new Color(0.06f, 0.08f, 0.10f, 0.97f);
-            GUI.DrawTexture(new Rect(x, y, width, height), Texture2D.whiteTexture);
-            GUI.color = new Color(0.88f, 0.72f, 0.48f);
-            GUI.DrawTexture(new Rect(x, y, width, 2f), Texture2D.whiteTexture);
-            GUI.color = color;
+            if (imageBackdrop == null) imageBackdrop = Bootstrap.MaintenanceUi.Readability();
+            float backdropHeight = 2.2f * height;
+            GUI.DrawTexture(new Rect(0, Screen.height / scale - backdropHeight, Screen.width / scale, backdropHeight),
+                imageBackdrop);
+            imageTitle ??= new GUIStyle(GUI.skin.label) { font = Bootstrap.MaintenanceUi.PrintFont,
+                fontSize = 38, alignment = TextAnchor.MiddleLeft };
+            imageTitle.normal.textColor = Bootstrap.MaintenanceUi.Paper;
+            GUI.Label(new Rect(x + 14f, y, 324f, 45f), "Imagen", imageTitle);
 
-            int next = DrawSlider(x + 16f, y + 12f, width - 32f, "Brillo del entorno", level, MinLevel, MaxLevel);
+            int next = DrawSlider(x + 16f, y + 50f, width - 32f, "Brillo del entorno", level, MinLevel, MaxLevel);
             int nextGrain = grain != null
-                ? DrawSlider(x + 16f, y + 76f, width - 32f, "Grano de la cámara", grainLevel, 0, 100)
+                ? DrawSlider(x + 16f, y + 113f, width - 32f, "Grano de la cámara", grainLevel, 0, 100)
                 : grainLevel;
             GUI.Label(new Rect(x + 16f, y + height - 37f, 165f, 22f), $"{closeKey}  Cerrar");
-            if (GUI.Button(new Rect(x + 240f, y + height - 40f, 104f, 26f), "Restablecer"))
+            if (GUI.Button(new Rect(x + 228f, y + height - 40f, 116f, 28f), "Restablecer",
+                Bootstrap.MaintenanceUi.ButtonStyle))
             {
                 next = DefaultLevel;
                 nextGrain = defaultGrainLevel;
@@ -143,7 +153,16 @@ namespace EcoElectry.Unity.Player
         {
             GUI.Label(new Rect(x, y, 190f, 24f), label);
             GUI.Label(new Rect(x + width - 52f, y, 52f, 24f), $"{value} %");
-            return Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(x, y + 28f, width, 22f), value, min, max));
+            sliderThumb ??= new GUIStyle(GUIStyle.none) { fixedWidth = 12f, fixedHeight = 20f };
+            float marker = x + 6f + (width - 12f) * Mathf.InverseLerp(min, max, value);
+            for (int i = 0; i <= 10; i++)
+            {
+                float tick = x + 6f + (width - 12f) * i / 10f;
+                Bootstrap.MaintenanceUi.Paint(new Rect(tick, y + 28f, 1f, 11f), Bootstrap.MaintenanceUi.Muted);
+            }
+            Bootstrap.MaintenanceUi.Paint(new Rect(marker - 1f, y + 24f, 3f, 21f), Bootstrap.MaintenanceUi.Brass);
+            return Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(x, y + 22f, width, 25f), value, min, max,
+                GUIStyle.none, sliderThumb));
         }
 
         private void ApplyGrain()

@@ -1,3 +1,4 @@
+using EcoElectry.Unity.Bootstrap;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -12,9 +13,8 @@ namespace EcoElectry.Unity.Levels
 
         // The final cue leaves roughly 550 m before the arrival sequence takes over.
         private static readonly float[] Cues = { 0f, 0.22f, 0.39f, 0.56f, 0.80f };
-        private static readonly Color32 Amber = new(237, 177, 96, 255);
-        private static readonly Color32 Ink = new(24, 28, 29, 247);
-        private static readonly Color32 Paper = new(246, 241, 229, 255);
+        private static readonly Color32 Amber = MaintenanceUi.Brass;
+        private static readonly Color32 Paper = MaintenanceUi.Paper;
         private static readonly string[][] Captions =
         {
             new[]
@@ -64,12 +64,14 @@ namespace EcoElectry.Unity.Levels
         private readonly IntroductionWaypoint waypoint;
         private readonly RectTransform panel;
         private readonly RectTransform guide;
-        private readonly RectTransform playbackLine;
         private readonly Text caption;
-        private readonly Text contact;
-        private readonly Text callStatus;
-        private readonly RectTransform answerKey;
-        private readonly Text answerPrompt;
+        private readonly TMPro.TextMeshProUGUI contact;
+        private readonly RectTransform answer;
+        private readonly Texture2D readability;
+        private readonly CanvasGroup panelFade;
+        private readonly CanvasGroup guideFade;
+        private float panelOpenedAt;
+        private float guideOpenedAt;
         private bool ringing;
         private float autoAnswerAt;
         private bool answered;
@@ -90,13 +92,10 @@ namespace EcoElectry.Unity.Levels
         internal void ShowGuardLine(string line)
         {
             contact.text = "Vigilante Mauricio";
-            callStatus.text = "CASETA";
             caption.text = line;
             caption.gameObject.SetActive(true);
-            answerKey.gameObject.SetActive(false);
-            answerPrompt.gameObject.SetActive(false);
-            playbackLine.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 0f);
-            panel.gameObject.SetActive(true);
+            answer.gameObject.SetActive(false);
+            RevealPanel();
         }
 
         internal void HideGuardLine() => panel.gameObject.SetActive(false);
@@ -130,45 +129,70 @@ namespace EcoElectry.Unity.Levels
             hangupTone = CreateHangupTone();
             ringer.clip = ringTone;
 
-            panel = Plate(receiver.transform, "Receptor", -410, 42, 820, 146, new Color32(10, 14, 15, 230));
-            panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0f);
-            panel.anchoredPosition = new Vector2(-410, 42);
-            Plate(panel, "Frente", 0, 4, 820, 142, Ink);
-            Plate(panel, "Borde superior", 10, 144, 800, 2, new Color32(97, 92, 76, 255));
-            Plate(panel, "Canal lateral", 0, 4, 8, 142, Amber);
-            Plate(panel, "Indicador 1", 28, 107, 4, 7, Amber);
-            Plate(panel, "Indicador 2", 35, 107, 4, 11, Amber);
-            Plate(panel, "Indicador 3", 42, 107, 4, 15, Amber);
+            var bottom = new Vector2(.5f, 0f);
+            readability = MaintenanceUi.Readability();
+            panel = MaintenanceUi.Rect(receiver.transform, "Conversación", Vector2.zero, 0, 0, 0, 268);
+            panel.anchorMax = Vector2.right;
+            panelFade = panel.gameObject.AddComponent<CanvasGroup>();
+            MaintenanceUi.ImageArt(MaintenanceUi.Fill(panel, "Contraste de subtítulos"), readability, Color.white);
+
             Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            contact = Label(panel, "Contacto", font, 58, 99, 360, 32, 25, Amber);
-            contact.text = "Guille";
-            contact.fontStyle = FontStyle.Bold;
-            callStatus = Label(panel, "Estado", font, 552, 101, 240, 29, 18, Paper);
-            callStatus.alignment = TextAnchor.MiddleRight;
-            caption = Label(panel, "Subtítulo", font, 28, 17, 764, 76, 24, Paper);
-            answerKey = Keycap(panel, font, "E", 28, 34);
-            answerPrompt = Label(panel, "Acción de llamada", font, 86, 34, 320, 44, 24, Paper);
-            answerPrompt.text = "Responder";
-            Plate(panel, "Pista", 8, 0, 812, 3, new Color32(79, 73, 61, 255));
-            playbackLine = Plate(panel, "Progreso de voz", 8, 0, 0, 3, Amber);
+            var column = MaintenanceUi.Rect(panel, "Columna de lectura", bottom, -505, 29, 1010, 178);
+            contact = MaintenanceUi.Display(MaintenanceUi.Rect(column, "Hablante", Vector2.zero, 0, 98, 1010, 50), "Guille", 39, Amber);
+            contact.alignment = TMPro.TextAlignmentOptions.Center;
+            caption = Label(column, "Subtítulo", font, 0, 8, 1010, 88, 30, Paper);
+            caption.alignment = TextAnchor.UpperCenter;
+            caption.resizeTextForBestFit = true;
+            caption.resizeTextMinSize = 25;
+            caption.resizeTextMaxSize = 30;
+            MaintenanceUi.ShadowText(caption);
+            answer = MaintenanceUi.Rect(column, "Responder", bottom, -122, 43, 244, 45);
+            Keycap(answer, font, "E", 0, 1);
+            Label(answer, "Acción", font, 61, 1, 179, 44, 29, Paper).text = "Responder";
             panel.gameObject.SetActive(false);
 
-            guide = Plate(receiver.transform, "Guía de conducción", -273, 80, 546, 166, Ink);
-            guide.anchorMin = guide.anchorMax = new Vector2(0.5f, 0f);
-            guide.anchoredPosition = new Vector2(-273, 80);
-            Plate(guide, "Borde luminoso", 0, 162, 546, 4, Amber);
-            GuideRow(guide, font, 101, "W", "Acelerar");
-            GuideRow(guide, font, 51, "S", "Frenar / retroceder");
-            Keycap(guide, font, "A", 24, 8);
-            Keycap(guide, font, "D", 75, 8);
-            Label(guide, "Girar", font, 132, 8, 370, 44, 24, Paper).text = "Girar a izquierda / derecha";
+            guide = MaintenanceUi.Rect(receiver.transform, "Guía de conducción", Vector2.zero, 0, 0, 0, 193);
+            guide.anchorMax = Vector2.right;
+            guideFade = guide.gameObject.AddComponent<CanvasGroup>();
+            MaintenanceUi.ImageArt(MaintenanceUi.Fill(guide, "Contraste de teclas"), readability, Color.white);
+            var keys = MaintenanceUi.Rect(guide, "Controles", bottom, -324, 56, 648, 52);
+            Keycap(keys, font, "W", 0, 4);
+            Label(keys, "Acelerar", font, 56, 4, 123, 40, 25, Paper).text = "Acelerar";
+            Keycap(keys, font, "S", 199, 4);
+            Label(keys, "Frenar", font, 254, 4, 178, 40, 25, Paper).text = "Frenar / atrás";
+            Keycap(keys, font, "A", 447, 4);
+            Keycap(keys, font, "D", 499, 4);
+            Label(keys, "Girar", font, 554, 4, 94, 40, 25, Paper).text = "Girar";
             guide.gameObject.SetActive(false);
             waypoint = new IntroductionWaypoint((RectTransform)receiver.transform, font);
         }
 
         internal void ShowGuide(bool visible)
         {
-            if (guide != null) guide.gameObject.SetActive(visible);
+            if (visible)
+            {
+                guideOpenedAt = Time.unscaledTime;
+                guideFade.alpha = MaintenanceUi.ReducedMotion ? 1f : 0f;
+            }
+            guide.gameObject.SetActive(visible);
+        }
+
+        internal void Animate()
+        {
+            float now = Time.unscaledTime;
+            if (panel.gameObject.activeSelf) panelFade.alpha = FadeIn(now - panelOpenedAt);
+            if (guide.gameObject.activeSelf) guideFade.alpha = FadeIn(now - guideOpenedAt);
+        }
+
+        private static float FadeIn(float elapsed) =>
+            MaintenanceUi.ReducedMotion ? 1f : Mathf.SmoothStep(0f, 1f, elapsed / .18f);
+
+        private void RevealPanel()
+        {
+            if (panel.gameObject.activeSelf) return;
+            panelOpenedAt = Time.unscaledTime;
+            panelFade.alpha = FadeIn(0);
+            panel.gameObject.SetActive(true);
         }
 
         internal void Ring()
@@ -176,12 +200,10 @@ namespace EcoElectry.Unity.Levels
             if (clips == null || clips.Length != Captions.Length || clips[0] == null || answered || ringing) return;
             ringing = true;
             autoAnswerAt = Time.time + AutoAnswerDelay;
-            panel.gameObject.SetActive(true);
-            callStatus.text = "LLAMADA ENTRANTE";
+            contact.text = "Llama Guille";
+            RevealPanel();
             caption.gameObject.SetActive(false);
-            answerKey.gameObject.SetActive(true);
-            answerPrompt.gameObject.SetActive(true);
-            playbackLine.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 0f);
+            answer.gameObject.SetActive(true);
             ringer.Play();
         }
 
@@ -200,10 +222,9 @@ namespace EcoElectry.Unity.Levels
                 ringing = false;
                 answered = true;
                 ringer.Stop();
-                callStatus.text = "EN LÍNEA";
+                contact.text = "Guille";
                 caption.gameObject.SetActive(true);
-                answerKey.gameObject.SetActive(false);
-                answerPrompt.gameObject.SetActive(false);
+                answer.gameObject.SetActive(false);
             }
 
             if (!answered) return;
@@ -221,7 +242,7 @@ namespace EcoElectry.Unity.Levels
                 {
                     closed = true;
                     closeTime = Time.time + 1.15f;
-                    callStatus.text = "LLAMADA FINALIZADA";
+                    contact.text = "Fin de la llamada";
                     caption.gameObject.SetActive(false);
                     ringer.PlayOneShot(hangupTone);
                     return;
@@ -239,7 +260,7 @@ namespace EcoElectry.Unity.Levels
             playing = index;
             voice.clip = clips[index];
             PaintCaption(0f);
-            panel.gameObject.SetActive(true);
+            RevealPanel();
             voice.Play();
         }
 
@@ -256,6 +277,7 @@ namespace EcoElectry.Unity.Levels
         {
             Object.Destroy(ringTone);
             Object.Destroy(hangupTone);
+            Object.Destroy(readability);
             Object.Destroy(receiver);
         }
 
@@ -296,25 +318,17 @@ namespace EcoElectry.Unity.Levels
             return clip;
         }
 
-        private static void GuideRow(Transform parent, Font font, float y, string key, string action)
+        private static void Keycap(Transform parent, Font font, string key, float x, float y)
         {
-            Keycap(parent, font, key, 24, y);
-            Label(parent, action, font, 86, y, 416, 44, 24, Paper).text = action;
-        }
-
-        private static RectTransform Keycap(Transform parent, Font font, string key, float x, float y)
-        {
-            RectTransform cap = Plate(parent, "Tecla " + key, x, y, 44, 40, Amber);
-            Text glyph = Label(cap, key, font, 0, 0, 44, 40, 24, Ink);
-            glyph.text = key;
+            Text glyph = Label(parent, "Tecla " + key, font, x, y, 44, 40, 26, Amber);
+            glyph.text = $"[{key}]";
             glyph.fontStyle = FontStyle.Bold;
             glyph.alignment = TextAnchor.MiddleCenter;
-            return cap;
+            MaintenanceUi.ShadowText(glyph);
         }
 
         private void PaintCaption(float progress)
         {
-            playbackLine.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 812f * progress);
             string[] pages = Captions[playing];
             int totalLength = 0;
             foreach (string page in pages) totalLength += page.Length;

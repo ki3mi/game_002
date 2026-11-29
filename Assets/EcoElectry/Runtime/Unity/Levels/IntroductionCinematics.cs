@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using EcoElectry.Unity.Bootstrap;
 using EcoElectry.Unity.Player;
 using EcoElectry.Unity.Survival;
 using UnityEngine;
@@ -42,10 +43,13 @@ namespace EcoElectry.Unity.Levels
         private Camera cabinCamera;
         private AudioListener cabinListener;
         private float laneOffset, roadHeightOffset;
+        private float openingLens;
+        private float arrivalLens;
         private bool exitShot;
         private bool settled;
         private bool highwayArrival;
         private IntroductionDrivingCall guilleCall;
+        private ChapterPresentation presentation;
         private IntroductionDashboard dashboard;
         private float guideStartTime;
         private float guideStartDistance;
@@ -73,6 +77,8 @@ namespace EcoElectry.Unity.Levels
             phase = Phase.Opening;
             cabinCamera = cockpit.GetComponent<Camera>();
             cabinListener = cockpit.GetComponent<AudioListener>();
+            openingLens = openingView.fieldOfView;
+            arrivalLens = arrivalView.fieldOfView;
             sky.SampleRoad(0f, out Vector3 center, out Vector3 tangent);
             Vector3 side = Vector3.Cross(Vector3.up, tangent).normalized;
             Vector3 offset = truck.transform.position - center;
@@ -88,12 +94,14 @@ namespace EcoElectry.Unity.Levels
             vehicleAudio.Add(forest);
             if (motor.clip != null)
             {
-                foreach (AudioSource source in FindObjectsByType<AudioSource>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                foreach (AudioSource source in FindObjectsByType<AudioSource>(FindObjectsInactive.Include))
                     if (source.gameObject.scene == gameObject.scene && source.clip == motor.clip) vehicleAudio.Add(source);
             }
             if (motor.clip != null) motor.Play();
             if (forest.clip != null) forest.Play();
             guilleCall = new IntroductionDrivingCall(transform, guilleCallClips);
+            presentation = ChapterPresentation.Attach(transform);
+            presentation.Show("Camino al colegio", true);
             workshopRoom = maintenanceWaypoint != null ? maintenanceWaypoint.parent.parent : null;
             vhs = IntroductionVhs.Create(workshopRoom?.Find("Banco de trabajo y vídeo"));
             workshopTutorial = IntroductionWorkshop.Setup(workshopRoom, arrival.Walker, tutorialSettings,
@@ -137,14 +145,17 @@ namespace EcoElectry.Unity.Levels
             }
 
             float width = Mathf.Min(440f, Screen.width - 24f);
-            GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, (Screen.height - 210f) * 0.5f, width, 210f),
-                GUI.skin.box);
-            GUILayout.Label("Cheats · Nivel 00");
+            var sheet = new Rect((Screen.width - width) * .5f, (Screen.height - 232f) * .5f, width, 232f);
+            MaintenanceUi.Paint(sheet, MaintenanceUi.Dark);
+            MaintenanceUi.Paint(new Rect(sheet.x, sheet.y, sheet.width, 3f), MaintenanceUi.Brass);
+            GUILayout.BeginArea(new Rect(sheet.x + 14f, sheet.y + 13f, sheet.width - 28f, sheet.height - 26f));
+            GUILayout.Label("Saltos de prueba · Capítulo 00");
+            GUILayout.Space(7f);
             int destination = -1;
-            if (GUILayout.Button("Estacionamiento · llegada al colegio", GUILayout.Height(33))) destination = 0;
-            if (GUILayout.Button("Mantenimiento · antes de reproducir el VHS", GUILayout.Height(33))) destination = 1;
-            if (GUILayout.Button("Tutorial · después del VHS", GUILayout.Height(33))) destination = 2;
-            if (GUILayout.Button("Volver · L / Esc", GUILayout.Height(28))) destination = 3;
+            if (GUILayout.Button("Estacionamiento · llegada al colegio", MaintenanceUi.ButtonStyle, GUILayout.Height(35))) destination = 0;
+            if (GUILayout.Button("Mantenimiento · antes del VHS", MaintenanceUi.ButtonStyle, GUILayout.Height(35))) destination = 1;
+            if (GUILayout.Button("Tutorial · después del VHS", MaintenanceUi.ButtonStyle, GUILayout.Height(35))) destination = 2;
+            if (GUILayout.Button("Volver · L / Esc", MaintenanceUi.ButtonStyle, GUILayout.Height(31))) destination = 3;
             GUILayout.EndArea();
             if (destination < 0) return;
             SetCheatsOpen(false);
@@ -218,11 +229,18 @@ namespace EcoElectry.Unity.Levels
         private void LateUpdate()
         {
             if (cheatsOpen) return;
+            guilleCall.Animate();
             if (IsDriving)
             {
                 dashboard?.UpdateReadouts(truck.transform.position, truck.Speed);
             }
-            if (phase == Phase.Opening) ApplyOpeningPose((float)opening.time * OpeningSpeed);
+            if (phase == Phase.Opening)
+            {
+                float time = (float)opening.time;
+                ApplyOpeningPose(time * OpeningSpeed);
+                openingView.fieldOfView = MaintenanceUi.ReducedMotion ? openingLens :
+                    Mathf.Lerp(openingLens + 5f, openingLens, Mathf.SmoothStep(0f, 1f, time / 4.6f));
+            }
             else if (phase == Phase.DrivingGuide)
             {
                 float elapsed = Mathf.Clamp(Time.time - guideStartTime, 0f, DrivingGuideDuration);
@@ -247,10 +265,14 @@ namespace EcoElectry.Unity.Levels
                     if (settled) MuteParkedVehicle();
                 }
                 float shotTime = (float)arrivalSequence.time;
+                arrivalView.fieldOfView = arrivalLens;
                 if (guardWaypoint != null && shotTime >= GuardShotStart && shotTime < GuardShotEnd)
                 {
-                    Pose pose = GuardShotPose(guardWaypoint, Mathf.InverseLerp(GuardShotStart, GuardShotEnd, shotTime));
+                    float progress = Mathf.InverseLerp(GuardShotStart, GuardShotEnd, shotTime);
+                    Pose pose = GuardShotPose(guardWaypoint, progress);
                     arrivalView.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                    if (!MaintenanceUi.ReducedMotion)
+                        arrivalView.fieldOfView = arrivalLens - 4f * Mathf.Sin(Mathf.PI * progress);
                 }
                 else if (exitShot && arrival.TryGetExitView(out Vector3 eyes, out Quaternion rotation))
                     arrivalView.transform.SetPositionAndRotation(eyes, rotation);
@@ -388,6 +410,7 @@ namespace EcoElectry.Unity.Levels
             if (!UnityEngine.Application.isPlaying || phase != Phase.Arrival) return;
             sky.BeginNight();
             ShowView(arrivalView.gameObject);
+            presentation.Show("Llegada al colegio", false);
         }
 
         public void CutToExit() => exitShot = UnityEngine.Application.isPlaying && phase == Phase.Arrival;

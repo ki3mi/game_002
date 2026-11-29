@@ -10,8 +10,6 @@ namespace EcoElectry.Unity.Levels
 
         private const float Reach = 2.25f;
         private static readonly Quaternion HoldTilt = Quaternion.Euler(-42f, -12f, -11f);
-        private static readonly Color PromptSurface = new(.046f, .077f, .091f, .98f);
-        private static readonly Color PromptInk = new(.89f, .92f, .85f);
         private readonly Transform cassette;
         private readonly Transform deck;
         private readonly Transform shell;
@@ -30,7 +28,6 @@ namespace EcoElectry.Unity.Levels
         private Pose start;
         private float elapsed;
         private string prompt;
-        private GUIStyle promptStyle;
         private bool pausedForMenu;
         internal bool Finished { get; private set; }
 
@@ -208,19 +205,7 @@ namespace EcoElectry.Unity.Levels
 
         internal void DrawPrompt()
         {
-            if (prompt == null) return;
-            if (promptStyle == null)
-            {
-                promptStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 14, wordWrap = true };
-                promptStyle.normal.textColor = PromptInk;
-            }
-
-            var area = new Rect((Screen.width - 196f) * 0.5f, Screen.height * 0.5f + 18f, 196f, 28f);
-            Color saved = GUI.color;
-            GUI.color = PromptSurface;
-            GUI.DrawTexture(area, Texture2D.whiteTexture);
-            GUI.color = saved;
-            GUI.Label(area, prompt, promptStyle);
+            if (prompt != null) Bootstrap.MaintenanceUi.DrawAction(prompt);
         }
 
         internal void HidePrompt() => prompt = null;

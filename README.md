@@ -15,7 +15,7 @@ El diseño aborda el **ODS 7** mediante decisiones sobre generación renovable, 
 
 1. Si obtuviste el repositorio mediante Git y faltan los archivos binarios de Git LFS, ejecuta `git lfs pull` en la raíz.
 2. En Unity Hub, agrega la carpeta raíz y abre el proyecto con **Unity `6000.6.0f1`**, la versión registrada en [ProjectVersion.txt](ProjectSettings/ProjectVersion.txt).
-3. En el Editor, abre [`Startup.unity`](Assets/EcoElectry/Content/Scenes/Startup.unity) y pulsa **Play** para cargar el prólogo. También puedes abrir [`Level00-Introduction.unity`](Assets/EcoElectry/Content/Scenes/Level00-Introduction.unity) directamente.
+3. En el Editor, abre [`Startup.unity`](Assets/EcoElectry/Content/Scenes/Startup.unity) y pulsa **Play** para ver el menú. **Iniciar turno** carga el prólogo. **Capítulos** da acceso directo a la introducción, la planta baja y el piso superior.
 4. En **Window > General > Test Runner** puedes ejecutar las pruebas de configuración en **Edit Mode** y **Play Mode**. Usa **Tools > EcoElectry > Validar definiciones de nivel** para revisar los datos y los identificadores de nivel.
 
 El prólogo transcurre en la carretera del bosque y el exterior del colegio. La primera sección interior se montará en una escena propia. [Introducción](Docs/Nivel%200%20Introducci%C3%B3n/Nivel_0_Contexto.md) · [Plan del mapa del nivel 1](Docs/Nivel%201/Nivel_1_Etapa_1.md)

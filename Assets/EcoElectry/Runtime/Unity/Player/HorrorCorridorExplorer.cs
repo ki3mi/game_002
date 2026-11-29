@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using EcoElectry.Unity.Bootstrap;
 using EcoElectry.Unity.Survival;
 
 namespace EcoElectry.Unity.Player
@@ -41,6 +42,7 @@ namespace EcoElectry.Unity.Player
         private float pitch;
         private float phase;
         private float bobWeight;
+        private bool sprintLatched;
         internal bool IsImageMenuOpen => brightness?.IsOpen == true;
 
         internal void ResetMovement()
@@ -50,6 +52,7 @@ namespace EcoElectry.Unity.Player
             pitch = 0f;
             phase = 0f;
             bobWeight = 0f;
+            sprintLatched = false;
             ApplyView();
         }
 
@@ -96,6 +99,7 @@ namespace EcoElectry.Unity.Player
             velocity = Vector3.zero;
             fallSpeed = 0f;
             bobWeight = 0f;
+            sprintLatched = false;
             SetCursorLocked(false);
         }
 
@@ -126,6 +130,7 @@ namespace EcoElectry.Unity.Player
                 bobWeight = 0f;
                 return;
             }
+            if (Time.deltaTime <= 0f) return;
 
             var keyboard = Keyboard.current;
             bool escapePressed = keyboard?.escapeKey.wasPressedThisFrame == true;
@@ -153,8 +158,6 @@ namespace EcoElectry.Unity.Player
 
             if (escapePressed) SetCursorLocked(false);
             else if (Mouse.current?.leftButton.wasPressedThisFrame == true) SetCursorLocked(true);
-            if (Time.deltaTime <= 0f) return;
-
             if (toggleLight.WasPressedThisFrame())
             {
                 if (survival != null && survival.IsReady) survival.ToggleFlashlight();
@@ -162,17 +165,23 @@ namespace EcoElectry.Unity.Player
             }
 
             Vector2 delta = look.ReadValue<Vector2>();
-            if (look.activeControl?.device is Gamepad) delta *= 110f * Time.deltaTime;
-            else delta *= Cursor.lockState == CursorLockMode.Locked ? mouseSensitivity : 0f;
+            if (look.activeControl?.device is Gamepad)
+                delta *= 110f * Time.deltaTime * GamePreferences.Read(GamePreferences.Controller, 1f);
+            else if (Cursor.lockState == CursorLockMode.Locked)
+                delta *= mouseSensitivity * GamePreferences.Read(GamePreferences.Mouse, 1f);
+            else delta = Vector2.zero;
+            if (GamePreferences.Read(GamePreferences.Invert, 0) != 0) delta.y = -delta.y;
             transform.Rotate(0f, delta.x, 0f);
             pitch = Mathf.Clamp(pitch - delta.y, -85f, 85f);
-            Walk(move.ReadValue<Vector2>(), Time.deltaTime);
+            bool toggle = GamePreferences.Read(GamePreferences.Sprint, 0) != 0;
+            if (toggle && sprint?.WasPressedThisFrame() == true) sprintLatched = !sprintLatched;
+            Walk(move.ReadValue<Vector2>(), Time.deltaTime, toggle ? sprintLatched : sprint?.IsPressed() == true);
         }
 
-        private void Walk(Vector2 input, float dt)
+        private void Walk(Vector2 input, float dt, bool sprinting)
         {
             input = Vector2.ClampMagnitude(input, 1f);
-            float speed = walkSpeed * (sprint?.IsPressed() == true ? sprintMultiplier : 1f);
+            float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f);
             Vector3 target = transform.TransformDirection(new Vector3(input.x, 0f, input.y)) * speed;
             Vector3 previousVelocity = velocity;
             velocity = Vector3.MoveTowards(velocity, target, speed * dt / accelerationTime);
@@ -210,7 +219,7 @@ namespace EcoElectry.Unity.Player
 
         private void ApplyView()
         {
-            float weight = bobWeight * bobIntensity;
+            float weight = MaintenanceUi.ReducedMotion ? 0f : bobWeight * bobIntensity;
             float side = Mathf.Sin(phase) * weight;
             Vector3 offset = new Vector3(0.006f * side, Mathf.Sin(2f * phase) * verticalBob * weight, 0f);
 

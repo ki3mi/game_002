@@ -445,16 +445,8 @@ namespace EcoElectry.Unity.Levels
             float height = 44f * scale;
             Rect area = new Rect((Screen.width - width) * 0.5f,
                 Screen.height - height - margin, width, height);
-            Color previous = GUI.color;
-            GUI.color = new Color(0.035f, 0.055f, 0.075f, 0.88f);
-            GUI.DrawTexture(area, Texture2D.whiteTexture);
-            Color previousContent = GUI.contentColor;
-            GUI.color = Color.white;
-            GUI.contentColor = Color.white;
             promptStyle.fontSize = Mathf.RoundToInt(17f * scale);
-            GUI.Label(area, text, promptStyle);
-            GUI.contentColor = previousContent;
-            GUI.color = previous;
+            Bootstrap.MaintenanceUi.ShadowLabel(area, text, promptStyle);
         }
     }
 }

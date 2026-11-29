@@ -1,14 +1,15 @@
 using System.Globalization;
 using EcoElectry.Application.Survival;
 using EcoElectry.Domain.Survival;
+using EcoElectry.Unity.Bootstrap;
 using UnityEngine;
 
 namespace EcoElectry.Unity.Survival
 {
     public sealed partial class SurvivalScene
     {
-        private static readonly Color Bench = new(.062f, .093f, .110f);
-        private static readonly Color Brass = new(.93f, .71f, .38f);
+        private static readonly Color Bench = new Color32(37, 43, 38, 255);
+        private static readonly Color Brass = MaintenanceUi.Brass;
         private static readonly Color RedLead = new(.84f, .30f, .24f);
         private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es");
         private readonly MultimeterFace meterFace = new();
@@ -24,7 +25,7 @@ namespace EcoElectry.Unity.Survival
             float width = Mathf.Min(1540, Screen.width - 42);
             float height = Mathf.Min(804, Screen.height - 104);
             var frame = new Rect((Screen.width - width) * .5f, (Screen.height - height) * .5f, width, height);
-            MultimeterFace.Round(frame, Surface, 12);
+            Paint(frame, Surface);
             Paint(new Rect(frame.x + 22, frame.y + 54, width - 44, 1), Rule);
             GUI.Label(new Rect(frame.x + 21, frame.y + 10, width - 260, 36), "Compartimento de la linterna", titleStyle);
             GUI.Label(new Rect(frame.xMax - 280, frame.y + 17, 262, 22), "Arrastra para girar · Rueda para acercar", noteStyle);
@@ -36,7 +37,7 @@ namespace EcoElectry.Unity.Survival
             float pictureWidth = Mathf.Min(center.width, center.height * aspect);
             var picture = new Rect(center.center.x - pictureWidth / 2, center.center.y - pictureWidth / aspect / 2,
                 pictureWidth, pictureWidth / aspect);
-            MultimeterFace.Round(center, Bench, 7);
+            Paint(center, Bench);
             GUI.DrawTexture(picture, preview.Texture);
 
             float instrumentHeight = Mathf.Min(395, center.height - 96);
@@ -61,13 +62,13 @@ namespace EcoElectry.Unity.Survival
 
             bool oldEnabled = GUI.enabled;
             GUI.enabled &= interactive;
-            if (GUI.Button(new Rect(instrument.x, instrument.yMax + 13, instrument.width, 29), "Guardar puntas")) StoreProbes();
+            if (GUI.Button(new Rect(instrument.x, instrument.yMax + 13, instrument.width, 29), "Guardar puntas", MaintenanceUi.ButtonStyle)) StoreProbes();
             DrawMeterHint(new Rect(frame.x + 19, instrument.yMax + 48, leftWidth - 30, 42), inspection);
             GUI.Label(new Rect(center.x + 8, center.yMax - 25, center.width - 16, 24), HandlingHint(inspection), centeredStyle);
 
             float buttons = frame.yMax - 38;
-            if (GUI.Button(new Rect(center.x, buttons, 139, 25), "Restablecer vista")) preview.ResetView();
-            if (GUI.Button(new Rect(frame.xMax - 309, buttons, 111, 25), "Cancelar · Esc"))
+            if (GUI.Button(new Rect(center.x, buttons, 139, 25), "Restablecer vista", MaintenanceUi.ButtonStyle)) preview.ResetView();
+            if (GUI.Button(new Rect(frame.xMax - 309, buttons, 111, 25), "Cancelar · Esc", MaintenanceUi.ButtonStyle))
             {
                 CloseInspection();
                 GUI.enabled = oldEnabled;
@@ -76,7 +77,7 @@ namespace EcoElectry.Unity.Survival
             GUI.enabled &= !preview.IsMovingCell && CanConfirmTutorialMount(inspection);
             Color oldButton = GUI.backgroundColor;
             if (tutorialMode && !tutorialMounted && GUI.enabled) GUI.backgroundColor = Power;
-            if (GUI.Button(new Rect(frame.xMax - 191, buttons, 172, 25), "Confirmar montaje")) ConfirmCompartment();
+            if (GUI.Button(new Rect(frame.xMax - 191, buttons, 172, 25), "Confirmar montaje", MaintenanceUi.ButtonStyle)) ConfirmCompartment();
             GUI.backgroundColor = oldButton;
             GUI.enabled = oldEnabled;
         }

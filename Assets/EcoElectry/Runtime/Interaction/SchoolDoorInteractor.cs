@@ -40,8 +40,7 @@ namespace EcoElectry.Unity.Interaction
             if (door == null || !door.isActiveAndEnabled)
                 return;
 
-            var label = new Rect((Screen.width - 136f) * .5f, Screen.height * .5f + 18f, 136f, 25f);
-            GUI.Box(label, door.InteractionPrompt);
+            Bootstrap.MaintenanceUi.DrawAction(door.InteractionPrompt);
         }
     }
 }
