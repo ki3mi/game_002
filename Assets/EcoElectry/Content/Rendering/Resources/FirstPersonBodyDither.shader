@@ -14,7 +14,7 @@ Shader "EcoElectry/First Person Body Dither"
         _EmissionMap("Emission Map", 2D) = "white" {}
         _EmissionColor("Emission Color", Color) = (0,0,0,0)
         [HideInInspector] _Surface("Surface", Float) = 0
-        [HideInInspector] _Cull("Cull", Float) = 2
+        [HideInInspector] _BodyLining("Body Lining", Float) = 0
     }
     SubShader
     {
@@ -23,7 +23,7 @@ Shader "EcoElectry/First Person Body Dither"
         {
             Name "ForwardLit"
             Tags { "LightMode"="UniversalForwardOnly" }
-            Cull [_Cull]
+            Cull Off
             ZWrite On
 
             HLSLPROGRAM
@@ -43,26 +43,66 @@ Shader "EcoElectry/First Person Body Dither"
             #define REQUIRES_WORLD_SPACE_POS_INTERPOLATOR
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Random.hlsl"
 
-            void FirstPersonFragment(Varyings input, out half4 color : SV_Target0)
+            float4 _BodyLeftShoulder;
+            float4 _BodyRightShoulder;
+            float4 _BodyLeftElbow;
+            float4 _BodyRightElbow;
+            float4 _BodyChestUp;
+            float _BodyLining;
+
+            float ArmCoverage(float3 fromShoulder, float3 axis)
+            {
+                float along = dot(fromShoulder, axis) / max(dot(axis, axis), .0001);
+                float3 nearest = fromShoulder - axis * clamp(along, -.16, 1.36);
+                return 1.0 - smoothstep(.083, .13, length(nearest));
+            }
+
+            void FirstPersonFragment(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC,
+                out half4 color : SV_Target0)
             {
                 float3 viewPosition = TransformWorldToView(input.positionWS);
-                float down = smoothstep(.44, .91, UNITY_MATRIX_V[2].y) *
-                    (1.0 - smoothstep(.09, .28, abs(viewPosition.x)));
-                half visibility = min(smoothstep(.12, .37, -viewPosition.z),
-                    smoothstep(lerp(.25, .55, down), lerp(.52, .79, down),
-                        distance(input.positionWS, _WorldSpaceCameraPos)));
-                static const half threshold[16] =
+                half3 navy = SRGBToLinear(half3(.087h, .124h, .188h));
+                half3 clothShadow = SRGBToLinear(half3(.145h, .184h, .255h));
+                float down = smoothstep(.38, .84, UNITY_MATRIX_V[2].y);
+                float depth = -viewPosition.z;
+                float threshold = max(.001, InterleavedGradientNoise(floor(input.positionCS.xy), 0));
+                half3 shadow = lerp(navy, clothShadow, smoothstep(.21, .67, depth));
+                if (_BodyLining > .5)
                 {
-                     .5,  8.5,  2.5, 10.5,
-                   12.5,  4.5, 14.5,  6.5,
-                    3.5, 11.5,  1.5,  9.5,
-                   15.5,  7.5, 13.5,  5.5
-                };
-                uint2 pixel = (uint2)input.positionCS.xy & 3;
-                clip(visibility - threshold[pixel.x + pixel.y * 4] / 16);
+                    float rim = smoothstep(.29, .5, length(input.uv - .5));
+                    if (_BodyLining < 1.5)
+                        clip(smoothstep(.075, .15, depth) * (1.0 - rim * .24) - threshold);
+                    color = half4(shadow * lerp(.88h, 1.h, rim), 1.h);
+                    return;
+                }
+                float3 left = input.positionWS - _BodyLeftShoulder.xyz;
+                float3 right = input.positionWS - _BodyRightShoulder.xyz;
+                float3 fromShoulderCenter = (left + right) * .5;
+                float3 acrossShoulders = SafeNormalize(_BodyRightShoulder.xyz - _BodyLeftShoulder.xyz);
+                float outerArm = smoothstep(.123, .16, abs(dot(fromShoulderCenter, acrossShoulders)));
+                float arm = max(ArmCoverage(left, _BodyLeftElbow.xyz - _BodyLeftShoulder.xyz),
+                    ArmCoverage(right, _BodyRightElbow.xyz - _BodyRightShoulder.xyz)) * outerArm;
+                float across = smoothstep(.125, .255, abs(viewPosition.x));
+                float belowShoulder = 1.0 - smoothstep(-.14, -.055, max(left.y, right.y));
+                float cutoff = lerp(.095, .20, down * (1.0 - across * belowShoulder));
+                half coverage = lerp(smoothstep(cutoff, cutoff + .045, depth), 1.0, arm);
+                clip(coverage - threshold);
+                // A crossing camera sees the inside of the garment as opaque shadow.
+                if (!IS_FRONT_VFACE(face, true, false))
+                {
+                    color = half4(shadow, 1.h);
+                    return;
+                }
+                float center = 1.0 - smoothstep(.095, .23, abs(viewPosition.x));
+                float upperChest = smoothstep(-.27, -.08, dot(fromShoulderCenter, _BodyChestUp.xyz));
+                float neckOnDownwardView = center * down * upperChest;
+                half blend = smoothstep(lerp(.23, .55, neckOnDownwardView),
+                    lerp(.44, .76, neckOnDownwardView), depth);
+                blend = lerp(blend, 1.0, arm);
                 LitPassFragment(input, color);
-                color.rgb *= lerp(.38h, 1.h, visibility);
+                color.rgb = lerp(shadow, color.rgb, blend);
             }
             ENDHLSL
         }

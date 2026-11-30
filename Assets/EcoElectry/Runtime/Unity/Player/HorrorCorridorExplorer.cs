@@ -21,6 +21,9 @@ namespace EcoElectry.Unity.Player
         [SerializeField] private string grainPreferenceKey = "";
         [SerializeField, Min(0.1f)] private float walkSpeed = 1.7f;
         [SerializeField, Min(1f)] private float sprintMultiplier = 1.65f;
+        [SerializeField, Min(1f)] private float fastSprintBoost = 1.34f;
+        [SerializeField, Range(0f, 1f)] private float terrainFootAdjustment = 1f;
+        [SerializeField, Range(0f, .04f)] private float stepLeadCorrection = .012f;
         [SerializeField, Min(0.01f)] private float accelerationTime = 0.16f;
         [SerializeField, Min(0f)] private float mouseSensitivity = 0.12f;
         [SerializeField, Min(0.1f)] private float eyeHeight = 1.65f;
@@ -52,6 +55,7 @@ namespace EcoElectry.Unity.Player
         private int stepSoundIndex;
         private AudioSource schoolAmbience;
         private bool sprintLatched;
+        private bool fastSprintRequested;
         private FirstPersonBody presentation;
         private Vector3 groundVelocity;
         private Vector3 walkIntent;
@@ -106,6 +110,7 @@ namespace EcoElectry.Unity.Player
             cameraMotion = cameraMotionVelocity = Vector3.zero;
             stepDistance = 0f;
             sprintLatched = false;
+            fastSprintRequested = false;
             ApplyView();
         }
 
@@ -264,6 +269,7 @@ namespace EcoElectry.Unity.Player
             bool toggle = GamePreferences.Read(GamePreferences.Sprint, 0) != 0;
             if (toggle && sprint?.WasPressedThisFrame() == true) sprintLatched = !sprintLatched;
             if (jump.WasPressedThisFrame()) jumpBuffer = JumpBuffer;
+            fastSprintRequested = keyboard != null && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed);
             Walk(move.ReadValue<Vector2>(), Time.deltaTime, toggle ? sprintLatched : sprint?.IsPressed() == true);
         }
 
@@ -271,8 +277,9 @@ namespace EcoElectry.Unity.Player
         {
             input = Vector2.ClampMagnitude(input, 1f);
             // Allow forward and forward-diagonal sprint, including analog input.
-            sprinting = sprinting && input.y > .1f && input.y >= Mathf.Abs(input.x) * .98f;
-            float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f);
+            bool fastSprint = fastSprintRequested && fastSprintBoost > 1f && input.y > .96f && Mathf.Abs(input.x) < .16f;
+            sprinting = fastSprint || sprinting && input.y > .1f && input.y >= Mathf.Abs(input.x) * .98f;
+            float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f) * (fastSprint ? fastSprintBoost : 1f);
             float strafe = Mathf.InverseLerp(.70f, 1f, Mathf.Abs(input.normalized.x));
             float diagonal = Mathf.Abs(input.normalized.x * input.normalized.y) * 2f;
             // Set a sustainable pace for the whole step. The collider must keep advancing
@@ -281,10 +288,16 @@ namespace EcoElectry.Unity.Player
                 Mathf.Lerp(1f, .88f, -input.y);
             Vector3 direction = transform.TransformDirection(new Vector3(input.x, 0f, input.y));
             if (sprinting && body.isGrounded && HasStairTreads(direction.normalized))
+            {
                 speed = Mathf.Min(speed, walkSpeed * .96f);
+                fastSprint = false;
+                sprinting = false;
+            }
             Vector3 target = direction * speed;
             walkIntent = target;
             bool wasGrounded = body.isGrounded && !jumped;
+            presentation?.SetGaitOptions(sprinting, fastSprint, sprintMultiplier * walkSpeed,
+                terrainFootAdjustment, stepLeadCorrection);
             Vector3 previousVelocity = velocity;
             float steering = airTime > .11f || jumped ? .57f : 1f;
             velocity = Vector3.MoveTowards(velocity, target, speed * dt * steering / accelerationTime);
@@ -313,6 +326,8 @@ namespace EcoElectry.Unity.Player
             float verticalStep = fallSpeed + (integrateGravity ? gravity * dt * .5f : 0f);
             if (integrateGravity) fallSpeed += gravity * dt;
             Vector3 displacement = (previousVelocity + velocity) * (.5f * dt);
+            if (wasGrounded && !jumped && presentation != null && terrainFootAdjustment > 0f)
+                displacement += presentation.TerrainSteering(direction, dt);
             CollisionFlags contacts = body.Move(displacement + Vector3.up * (verticalStep * dt));
             if ((contacts & CollisionFlags.Above) != 0 && fallSpeed > 0f) fallSpeed = 0f;
             bool onGround = (contacts & CollisionFlags.Below) != 0 && !(jumped && fallSpeed > 0f);
@@ -478,7 +493,9 @@ namespace EcoElectry.Unity.Player
         private void ApplyView()
         {
             Vector3 offset = MaintenanceUi.ReducedMotion ? Vector3.zero : cameraMotion;
-            if (presentation != null) offset.z = .11f;
+            if (presentation != null)
+                offset.z = Mathf.Lerp(.11f, .245f, thirdPerson ? 0f :
+                    Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(30f, 73f, pitch)));
             float height = eyeHeight + offset.y;
 
             // Keep the entire near plane inside the collision capsule, even facing a jamb side-on.
@@ -488,9 +505,11 @@ namespace EcoElectry.Unity.Player
             float planeRadius = view.nearClipPlane * Mathf.Sqrt(1f + halfPlane * halfPlane * (1f + view.aspect * view.aspect));
             float safeRadius = Mathf.Max(0f, body.radius - body.skinWidth - planeRadius);
             float clearance = Mathf.Sqrt(Mathf.Max(0f, safeRadius * safeRadius - capDistance * capDistance));
-            eyes.SetLocalPositionAndRotation(Vector3.up * height +
-                Vector3.ClampMagnitude(new Vector3(offset.x, 0f, offset.z), clearance),
-                Quaternion.Euler(pitch, 0f, 0f));
+            Quaternion rotation = Quaternion.Euler(pitch, 0f, 0f);
+            Vector3 horizontal = new(offset.x, 0f, offset.z);
+            if (horizontal.sqrMagnitude > clearance * clearance)
+                horizontal = FitEyeOffset(horizontal, height, rotation, halfSegment, halfPlane, clearance);
+            eyes.SetLocalPositionAndRotation(Vector3.up * height + horizontal, rotation);
             if (!thirdPerson)
             {
                 view.transform.SetPositionAndRotation(eyes.position, eyes.rotation);
@@ -498,6 +517,32 @@ namespace EcoElectry.Unity.Player
             }
 
             ApplyChaseView();
+        }
+
+        private Vector3 FitEyeOffset(Vector3 offset, float height, Quaternion rotation, float halfSegment,
+            float halfPlane, float conservativeLimit)
+        {
+            float near = view.nearClipPlane;
+            float halfHeight = near * halfPlane;
+            float halfWidth = halfHeight * view.aspect;
+            float radius = Mathf.Max(0f, body.radius - body.skinWidth);
+            Vector3 fromCenter = Vector3.up * height - body.center;
+            Vector3 axis = offset.normalized;
+            float limit = FitCapsulePoint(fromCenter, axis, radius, halfSegment);
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 corner = new((i & 1) == 0 ? -halfWidth : halfWidth, (i & 2) == 0 ? -halfHeight : halfHeight, near);
+                limit = Mathf.Min(limit, FitCapsulePoint(fromCenter + rotation * corner, axis, radius, halfSegment));
+            }
+            return Vector3.ClampMagnitude(offset, Mathf.Max(conservativeLimit, limit));
+        }
+
+        private static float FitCapsulePoint(Vector3 fromCenter, Vector3 axis, float radius, float halfSegment)
+        {
+            fromCenter.y -= Mathf.Clamp(fromCenter.y, -halfSegment, halfSegment);
+            float along = Vector3.Dot(fromCenter, axis);
+            float remaining = radius * radius - (fromCenter.sqrMagnitude - along * along);
+            return Mathf.Max(0f, Mathf.Sqrt(Mathf.Max(0f, remaining)) - along);
         }
 
         private void ApplyChaseView()
