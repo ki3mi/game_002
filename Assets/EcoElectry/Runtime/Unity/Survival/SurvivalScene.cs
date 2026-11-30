@@ -98,8 +98,13 @@ namespace EcoElectry.Unity.Survival
             fearRules = settings.CreateFearRules();
             foreach (BatteryPickup pickup in pickups)
                 if (pickup != null) pickup.ApplySession(session);
-            explorer.PresentBeam(equipped && session.HasBeam);
+        }
+
+        private void Start()
+        {
+            if (!IsReady) return;
             if (equipped) explorer.ShowHeldItem(inspectionModels.Flashlight, flashlight: true);
+            explorer.PresentBeam(equipped && session.HasBeam);
         }
 
         private void OnEnable()

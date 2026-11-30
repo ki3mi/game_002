@@ -11,6 +11,7 @@ namespace EcoElectry.Unity.Survival
         [SerializeField] private GameObject redProbe = null;
 
         internal GameObject Flashlight => flashlight;
+        internal static GameObject ClosedFlashlight => Resources.Load<GameObject>("PF_HeldFlashlight");
         internal GameObject Cell => cell;
         internal GameObject BlackProbe => blackProbe;
         internal GameObject RedProbe => redProbe;

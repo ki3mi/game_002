@@ -10,7 +10,8 @@ namespace EcoElectry.Unity.Player
     {
         [SerializeField] private InputActionAsset controls;
         [SerializeField] private Camera view;
-        [SerializeField] private GameObject bodyPrefab;
+        [SerializeField, Tooltip("Modelo especial para esta instancia. Vacío usa el catálogo compartido.")]
+        private GameObject bodyPrefab;
         [SerializeField] private Light flashlight;
         [SerializeField] private string flashlightBinding = "<Keyboard>/f";
         [SerializeField] private bool flashlightStartsOn = true;
@@ -43,6 +44,8 @@ namespace EcoElectry.Unity.Player
         private CorridorFlicker flashlightFlicker;
         private SurvivalScene survival;
         private float flashlightIntensity;
+        private Transform flashlightMount;
+        private Pose flashlightMountPose;
         private Vector3 velocity;
         private float fallSpeed;
         private float jumpBuffer, jumpWindup, airTime;
@@ -138,17 +141,16 @@ namespace EcoElectry.Unity.Player
             toggleLight = new InputAction("Flashlight", InputActionType.Button, flashlightBinding);
             brightness = new CorridorBrightness(view, flashlight, brightnessPreferenceKey, grainPreferenceKey);
             flashlightIntensity = flashlight.intensity;
+            flashlightMount = flashlight.transform.parent;
+            flashlightMountPose = new Pose(flashlight.transform.localPosition, flashlight.transform.localRotation);
             flashlightFlicker = new CorridorFlicker(flashlightFlickerInterval, Time.time);
             flashlight.enabled = flashlightStartsOn;
             eyes = new GameObject("Punto de vista del jugador").transform;
             eyes.SetParent(view.transform.parent, false);
             ApplyView();
-            if (bodyPrefab != null || gameObject.scene.name is "HorrorCorridorPrototype" or "Level00-Introduction" or "Level01" or "Level02")
-            {
-                var avatar = FirstPersonAvatar.Load();
-                presentation = FirstPersonBody.Create(transform, body, eyes, bodyPrefab != null ? bodyPrefab : avatar?.Prefab);
-                if (presentation != null) gameObject.AddComponent<FirstPersonBodyDriver>();
-            }
+            GameObject prefab = bodyPrefab != null ? bodyPrefab : FirstPersonAvatar.Load()?.Prefab;
+            presentation = FirstPersonBody.Create(transform, body, eyes, prefab);
+            if (presentation != null) gameObject.AddComponent<FirstPersonBodyDriver>();
         }
 
         private void OnEnable()
@@ -163,6 +165,11 @@ namespace EcoElectry.Unity.Player
             toggleLight?.Enable();
             flashlightFlicker?.Restart(Time.time);
             if (UnityEngine.Application.isFocused) SetCursorLocked(true);
+        }
+
+        private void Start()
+        {
+            if (survival == null && flashlightStartsOn) ShowHeldItem(null, flashlight: true);
         }
 
         private void OnDisable()
@@ -436,12 +443,25 @@ namespace EcoElectry.Unity.Player
 
         internal void CarryProp() => presentation?.CarryProp();
 
-        internal void ShowHeldItem(GameObject model, bool flashlight = false) => presentation?.HoldItem(model, flashlight);
+        internal void ShowHeldItem(GameObject model, bool flashlight = false)
+        {
+            if (presentation == null) return;
+            if (flashlight) model = InspectionModels.ClosedFlashlight ?? model;
+            presentation.HoldItem(model, flashlight);
+            if (!flashlight) return;
+            Transform lens = presentation.LampEmitter;
+            this.flashlight.transform.SetParent(lens != null ? lens : flashlightMount, false);
+            this.flashlight.transform.SetLocalPositionAndRotation(lens != null ? Vector3.zero : flashlightMountPose.position,
+                lens != null ? Quaternion.identity : flashlightMountPose.rotation);
+            presentation.SetLampLit(this.flashlight.enabled, this.flashlight.color);
+        }
 
         internal void PresentBody()
         {
             if (!isActiveAndEnabled || view == null || !view.isActiveAndEnabled) return;
             bool canAnimate = survival?.BlocksExplorerInput != true && !IsImageMenuOpen;
+            if (presentation?.LampEmitter != null)
+                presentation.LampAimPoint = AimPoint(flashlight.range);
             presentation?.Tick(canAnimate ? groundVelocity : Vector3.zero, canAnimate ? walkIntent : Vector3.zero,
                 walkSpeed, CanReach, body.isGrounded, Time.deltaTime);
             if (presentation == null) return;
@@ -453,6 +473,14 @@ namespace EcoElectry.Unity.Player
                 cameraMotion = Vector3.SmoothDamp(cameraMotion, presentation.BodyCameraOffset,
                     ref cameraMotionVelocity, .11f, .28f, Time.deltaTime);
             ApplyView();
+        }
+
+        private Vector3 AimPoint(float range)
+        {
+            Ray ray = AimRay;
+            if (TryAimHit(ray, range, QueryTriggerInteraction.Ignore, out RaycastHit hit))
+                return ray.GetPoint(Mathf.Max(hit.distance, .62f));
+            return ray.GetPoint(range);
         }
 
         private void RestoreFirstPerson()
@@ -483,11 +511,29 @@ namespace EcoElectry.Unity.Player
             flashlight.enabled = enabled;
             flashlight.intensity = flashlightIntensity;
             flashlightFlicker.Restart(Time.time);
+            presentation?.SetLampLit(enabled, flashlight.color);
         }
 
         private void OnGUI()
         {
             if (brightness?.IsOpen == true) brightness.Draw(brightnessMenuKey.ToString());
+            if (Event.current.type != EventType.Repaint || !CanReach) return;
+            Vector2 center = view.pixelRect.center;
+            if (thirdPerson)
+            {
+                Vector3 projected = view.WorldToScreenPoint(AimPoint(8f));
+                if (projected.z > 0f && view.pixelRect.Contains(projected)) center = projected;
+            }
+            center = new Vector2(Mathf.Round(center.x), Mathf.Round(Screen.height - center.y));
+            float scale = Mathf.Clamp(Screen.height / 720f, 1f, 2f);
+            Color old = GUI.color;
+            GUI.color = new Color(.09f, .10f, .085f, .78f);
+            GUI.DrawTexture(new Rect(center.x - 4 * scale, center.y - scale, 8 * scale, 2 * scale), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(center.x - scale, center.y - 4 * scale, 2 * scale, 8 * scale), Texture2D.whiteTexture);
+            GUI.color = new Color(.91f, .88f, .78f, .91f);
+            GUI.DrawTexture(new Rect(center.x - 3 * scale, center.y - .5f * scale, 6 * scale, scale), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(center.x - .5f * scale, center.y - 3 * scale, scale, 6 * scale), Texture2D.whiteTexture);
+            GUI.color = old;
         }
 
         private void ApplyView()

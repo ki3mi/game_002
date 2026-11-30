@@ -13,7 +13,7 @@ namespace EcoElectry.Unity.Levels
             Camera view = player.GetComponentInChildren<Camera>(true);
             if (bench == null || view == null || player.gameObject.activeInHierarchy) return null;
 
-            GameObject flashlight = DisplayModel("Linterna del tutorial", models.Flashlight, bench,
+            GameObject flashlight = DisplayModel("Linterna del tutorial", InspectionModels.ClosedFlashlight ?? models.Flashlight, bench,
                 new Vector3(-1.03f, 1.115f, 2.57f), 0.33f, 18f);
             ImproveLighting(room);
             PrepareStock(room, models, previewMaterial);

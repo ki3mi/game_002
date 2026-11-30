@@ -6,7 +6,7 @@ namespace Personajes
 {
     [DefaultExecutionOrder(300)]
     [DisallowMultipleComponent]
-    public sealed class PlayerLimitesArticulares : MonoBehaviour, IProceduralLegLimits
+    public sealed class PlayerLimitesArticulares : MonoBehaviour, IProceduralLegLimits, IProceduralHeldArmLimits
     {
         [Serializable]
         public struct Articulacion
@@ -34,6 +34,7 @@ namespace Personajes
         private Vector3 swingVelocity;
         private bool hasSample;
         private Transform proceduralPelvis, proceduralLeftLeg, proceduralRightLeg;
+        private Transform proceduralHeldArm;
 
         public int Cantidad => articulaciones?.Length ?? 0;
 
@@ -43,6 +44,8 @@ namespace Personajes
             proceduralLeftLeg = izquierda;
             proceduralRightLeg = derecha;
         }
+
+        public void DelegateHeldArm(Transform upperArm) => proceduralHeldArm = upperArm;
 
         public void Configurar(Articulacion[] limites, Transform head, PlayerIndumentaria indumentaria)
         {
@@ -76,7 +79,8 @@ namespace Personajes
                     continue;
                 if (joint.hueso == proceduralPelvis ||
                     (proceduralLeftLeg && joint.hueso.IsChildOf(proceduralLeftLeg)) ||
-                    (proceduralRightLeg && joint.hueso.IsChildOf(proceduralRightLeg)))
+                    (proceduralRightLeg && joint.hueso.IsChildOf(proceduralRightLeg)) ||
+                    (proceduralHeldArm && joint.hueso.IsChildOf(proceduralHeldArm)))
                     continue;
                 if (!joint.permiteTraslacion && joint.hueso.localPosition != joint.posicionReposo)
                     joint.hueso.localPosition = joint.posicionReposo;

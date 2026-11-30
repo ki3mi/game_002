@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity Animation Director"
+  short_description: "Dirige y valida animaciones 3D en Unity"
+  default_prompt: "Usa $unity-animation-director para revisar, implementar y validar el movimiento en Unity."

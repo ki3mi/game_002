@@ -7,6 +7,11 @@ namespace EcoElectry.Unity.Player
         void DelegarPiernas(Transform pelvis, Transform izquierda, Transform derecha);
     }
 
+    public interface IProceduralHeldArmLimits
+    {
+        void DelegateHeldArm(Transform upperArm);
+    }
+
     internal sealed class ProceduralLimb
     {
         internal readonly Transform Upper, Lower, Tip;

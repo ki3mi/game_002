@@ -70,6 +70,10 @@ namespace EcoElectry.Unity.Player
         private readonly List<MeshRenderer> bodyLinings = new();
         private Quaternion stanceRotation = Quaternion.identity;
         private GameObject lamp, carried;
+        internal Transform LampEmitter { get; private set; }
+        internal Vector3 LampAimPoint { private get; set; }
+        private Vector3 lampAimDirection;
+        private Material lampLensMaterial;
         private Transform propContact;
         private Transform reachAnchor;
         private Vector3 reachLocal, reachPoint, handTarget, handDirection, previousPosition, bodyDisplacement;
@@ -138,6 +142,8 @@ namespace EcoElectry.Unity.Player
 
         internal void Reset()
         {
+            hasLampClearance = false;
+            lampRetraction = 0f;
             groundedPose = false;
             movingLastFrame = false;
             leftFoot.swinging = rightFoot.swinging = false;
@@ -220,6 +226,7 @@ namespace EcoElectry.Unity.Player
             foreach (var material in ditherMaterials.Values) UnityEngine.Object.Destroy(material);
             if (liningMesh != null) UnityEngine.Object.Destroy(liningMesh);
             if (liningMaterial != null) UnityEngine.Object.Destroy(liningMaterial);
+            if (lampLensMaterial != null) UnityEngine.Object.Destroy(lampLensMaterial);
         }
 
         internal void SetThirdPerson(bool active)
@@ -270,12 +277,43 @@ namespace EcoElectry.Unity.Player
             GameObject old = flashlight ? lamp : carried;
             if (old != null) UnityEngine.Object.Destroy(old);
             GameObject visual = CopyVisual(source, socket, flashlight);
-            if (flashlight) lamp = visual;
+            if (flashlight)
+            {
+                lamp = visual;
+                LampEmitter = null;
+                hasLampClearance = false;
+                lampRetraction = 0f;
+                foreach (var component in model.GetComponents<MonoBehaviour>())
+                    if (component is IProceduralHeldArmLimits limits) limits.DelegateHeldArm(lamp != null ? leftHand.limb.Upper : null);
+                if (lampLensMaterial != null) UnityEngine.Object.Destroy(lampLensMaterial);
+                lampLensMaterial = null;
+                if (lamp == null) return;
+                Transform lens = source.transform.Find("Lente esmerilada");
+                if (lens == null) return;
+                Transform anchor = source.transform.Find("Salida del haz");
+                LampEmitter = new GameObject("Salida del haz").transform;
+                LampEmitter.SetParent(lamp.transform, false);
+                Vector3 aperture = anchor != null ? anchor.position : lens.position - source.transform.right * .018f;
+                LampEmitter.SetLocalPositionAndRotation(source.transform.InverseTransformPoint(aperture),
+                    Quaternion.LookRotation(Vector3.left, Vector3.up));
+                if (lamp.transform.Find(lens.name)?.GetComponent<MeshRenderer>() is MeshRenderer lensRenderer)
+                {
+                    lampLensMaterial = lensRenderer.material;
+                    lampLensMaterial.EnableKeyword("_EMISSION");
+                }
+                lampAimDirection = camera.forward;
+            }
             else
             {
                 carried = visual;
                 carriedUntil = Time.time + .65f;
             }
+        }
+
+        internal void SetLampLit(bool enabled, Color beamColor)
+        {
+            if (lampLensMaterial != null)
+                lampLensMaterial.SetColor("_EmissionColor", enabled ? beamColor * .85f : Color.black);
         }
 
         internal void Tick(Vector3 velocity, Vector3 intent, float walkingSpeed, bool allowFocus, bool grounded, float dt)
@@ -356,6 +394,11 @@ namespace EcoElectry.Unity.Player
                 firstPersonProperties.SetVector(LeftElbow, leftHand.limb.Lower.position);
                 firstPersonProperties.SetVector(RightElbow, rightHand.limb.Lower.position);
                 firstPersonProperties.SetVector(ChestUp, frame * Vector3.up);
+                if (seatedNeck != null)
+                {
+                    firstPersonProperties.SetVector(CabinLeftWrist, leftHand.limb.Tip.position);
+                    firstPersonProperties.SetVector(CabinRightWrist, rightHand.limb.Tip.position);
+                }
                 entry.Skin.SetPropertyBlock(firstPersonProperties);
             }
         }
@@ -762,8 +805,9 @@ namespace EcoElectry.Unity.Player
 
         private void RecordFootfall(Foot foot, float strength, bool correction = false)
         {
-            // A short pivot is often just redistributing weight on the same patch of floor.
-            if ((correction || turnRecovery > 0f) && travelSinceFootfall < Mathf.Lerp(.23f, .38f, run))
+            // Replanning a step during a turn can add a support contact within the same stride.
+            float turnSpacing = Mathf.Lerp(.44f, .71f, run) + .14f * fastRun;
+            if ((correction || turnRecovery > 0f) && travelSinceFootfall < turnSpacing)
                 return;
             footfallPosition = foot.position - player.up * foot.offset.y;
             footfallStrength = .35f + Mathf.Clamp01(strength) * .65f;
@@ -1268,10 +1312,13 @@ namespace EcoElectry.Unity.Player
             Vector3 torsoUp = torsoFrame * Vector3.up;
             Vector3 outward = torsoFrame * (Vector3.right * side);
             float armForward = Mathf.SmoothStep(0f, 1f, (wave + 1f) * .5f);
-            float shoulderAngle = wave * (Mathf.Lerp(28f, 72f, run) + 21f * fastRun) - run * 6f + fastRun * 4f;
-            float flexion = Mathf.Lerp(9f, Mathf.Lerp(39f, 105f, armForward), run) + fastRun * 8f;
+            float armRun = run * (2f - run);
+            // Open the swing from the shoulder while keeping the hand below the face at peak sprint.
+            float shoulderSweep = Mathf.Lerp(28f, 72f, armRun) + fastRun * Mathf.Lerp(19f, 8f, armForward);
+            float shoulderAngle = wave * shoulderSweep - run * 6f + fastRun * 4f;
+            float flexion = Mathf.Lerp(9f, Mathf.Lerp(40f, 94f, armForward), armRun) + fastRun * 6f;
             float upperSwing = shoulderAngle * Mathf.Deg2Rad;
-            float lowerSwing = Mathf.Min(shoulderAngle + flexion, Mathf.Lerp(153f, 161f, fastRun)) * Mathf.Deg2Rad;
+            float lowerSwing = (shoulderAngle + flexion) * Mathf.Deg2Rad;
             Vector3 upperDirection = (-torsoUp * Mathf.Cos(upperSwing) + front * Mathf.Sin(upperSwing) +
                 outward * Mathf.Lerp(.13f, .075f, run)).normalized;
             Vector3 lowerDirection = (-torsoUp * Mathf.Cos(lowerSwing) + front * Mathf.Sin(lowerSwing) +
@@ -1288,6 +1335,14 @@ namespace EcoElectry.Unity.Player
                 torsoFrame * Vector3.right) * lowerDirection;
             Vector3 palmDirection = holding ? player.forward - player.up * .24f : relaxedDirection;
             Vector3 backOfHand = holding ? player.up : outward;
+            bool holdingLamp = !right && holding;
+            bool holdingTape = right && (followingProp || propHoldWeight > .08f);
+            if (holdingLamp)
+            {
+                goal = lowCarry + torsoUp * Mathf.Lerp(.155f, -.14f, lookDown) - front * (.035f * lookDown);
+                backOfHand = -camera.right;
+                palmDirection = lampAimDirection;
+            }
             float relaxedCurl = Mathf.Lerp(.31f, .46f, run);
             float curl = holding ? .82f : relaxedCurl;
             if (right)
@@ -1302,7 +1357,7 @@ namespace EcoElectry.Unity.Player
                         : camera.position + carryFrame * new Vector3(.21f, -.215f, .265f);
                     goal = Vector3.Lerp(goal, carryGoal, propHoldWeight);
                     palmDirection = Vector3.Slerp(palmDirection, player.forward - player.up * .18f, propHoldWeight);
-                    backOfHand = Vector3.Slerp(backOfHand, player.up, propHoldWeight);
+                    backOfHand = Vector3.Slerp(backOfHand, player.right, propHoldWeight);
                 }
                 reachWeight = Blend(reachWeight, reaching ? 1f : 0f, reaching ? 13f : 10f, dt);
                 if (reaching)
@@ -1341,15 +1396,25 @@ namespace EcoElectry.Unity.Player
             }
             Vector3 relaxedElbow = upperDirection;
             Vector3 raisedElbow = outward * .49f - player.up * .83f - front * .10f;
+            if (holdingLamp)
+                raisedElbow = Vector3.Slerp(raisedElbow, outward * .78f + player.up * .22f - front * .52f, lookDown);
             float elbowBlend = holding ? .6f : right ? Mathf.Max(reachWeight, propHoldWeight * .65f) : 0f;
             Vector3 elbow = Vector3.Slerp(relaxedElbow, raisedElbow, elbowBlend);
             KeepArmOutside(hand.limb, side, torsoFrame, palmDirection, elbowBlend, ref goal, ref elbow);
+            if (holdingLamp && LampEmitter != null)
+                AimHeldLamp(hand, ref goal, ref elbow, backOfHand, ref palmDirection, lookDown, dt);
             hand.limb.Solve(goal, elbow, HandFrame(palmDirection, backOfHand));
             for (int i = 0; i < hand.fingers.Length; i++)
             {
                 Transform finger = hand.fingers[i];
-                if (finger != null)
-                    finger.localRotation = hand.rests[i] * Quaternion.AngleAxis(curl * (i < 3 ? 24f : 68f), hand.curlAxes[i]);
+                if (finger == null) continue;
+                float flex = curl * (i < 3 ? 24f : 68f);
+                if (holdingTape || holdingLamp)
+                {
+                    float closedAngle = i < 3 ? (i == 0 ? 16f : 11f) : (i % 3 == 0 ? 38f : i % 3 == 1 ? 53f : 25f);
+                    flex = Mathf.Lerp(flex, closedAngle, holdingLamp ? 1f : Mathf.Max(propHoldWeight, reachWeight));
+                }
+                finger.localRotation = hand.rests[i] * Quaternion.AngleAxis(flex, hand.curlAxes[i]);
             }
         }
 
@@ -1508,14 +1573,15 @@ namespace EcoElectry.Unity.Player
                 float cutoff = neck.position.y + .022f;
                 Vector3 neckPosition = model.InverseTransformPoint(neck.position);
                 var aboveNeck = new bool[vertices.Length];
-                var hiddenSkin = new bool[vertices.Length];
+                var skinInsideNeck = new bool[vertices.Length];
+                var skinInsideCuff = new bool[vertices.Length];
                 for (int i = 0; i < vertices.Length; i++)
                 {
                     Vector3 point = skin.transform.TransformPoint(vertices[i]);
                     Vector3 local = model.InverseTransformPoint(point);
                     aboveNeck[i] = point.y > cutoff;
-                    hiddenSkin[i] = (Mathf.Abs(local.x - neckPosition.x) < .115f && local.y > neckPosition.y - .13f) ||
-                        SkinUnderCuff(point, leftHand.limb) || SkinUnderCuff(point, rightHand.limb);
+                    skinInsideNeck[i] = Mathf.Abs(local.x - neckPosition.x) < .115f && local.y > neckPosition.y - .13f;
+                    skinInsideCuff[i] = SkinUnderCuff(point, leftHand.limb) || SkinUnderCuff(point, rightHand.limb);
                 }
                 Material[] materials = skin.sharedMaterials;
                 for (int submesh = 0; submesh < mesh.subMeshCount; submesh++)
@@ -1527,8 +1593,10 @@ namespace EcoElectry.Unity.Player
                     for (int i = 0; i < source.Length; i += 3)
                     {
                         int a = source[i], b = source[i + 1], c = source[i + 2];
-                        if (aboveNeck[a] || aboveNeck[b] || aboveNeck[c] ||
-                            skinSlot && (hiddenSkin[a] || hiddenSkin[b] || hiddenSkin[c])) continue;
+                        if (aboveNeck[a] || aboveNeck[b] || aboveNeck[c]) continue;
+                        // A face spanning the cuff also covers the exposed forearm outside it.
+                        if (skinSlot && (skinInsideNeck[a] || skinInsideNeck[b] || skinInsideNeck[c] ||
+                            skinInsideCuff[a] && skinInsideCuff[b] && skinInsideCuff[c])) continue;
                         visible.Add(a);
                         visible.Add(b);
                         visible.Add(c);
@@ -1587,8 +1655,8 @@ namespace EcoElectry.Unity.Player
             {
                 ProceduralLimb arm = hand.limb;
                 Vector3 axis = (arm.Tip.position - arm.Lower.position).normalized;
-                MeshRenderer cuff = AddLining("Forro opaco de la manga", arm.Lower, arm.Lower.position + axis * .042f,
-                    Quaternion.LookRotation(Vector3.Cross(axis, player.up), axis), Vector3.one * .047f);
+                MeshRenderer cuff = AddLining("Forro opaco de la manga", arm.Lower, arm.Lower.position + axis * .022f,
+                    Quaternion.LookRotation(Vector3.Cross(axis, player.up), axis), Vector3.one * .041f);
                 var properties = new MaterialPropertyBlock();
                 properties.SetFloat(BodyLining, 2f);
                 cuff.SetPropertyBlock(properties);
@@ -1661,6 +1729,13 @@ namespace EcoElectry.Unity.Player
             clone.transform.localRotation = Quaternion.Euler(0f, flashlight ? 90f : -15f, 0f);
             clone.transform.localPosition = new Vector3(0f, -.039f, .084f) -
                 clone.transform.localRotation * (bounds.center * scaleFactor);
+            if (flashlight)
+            {
+                clone.transform.localPosition = new Vector3(-.018f, -.080f, .063f) -
+                    clone.transform.localRotation * (new Vector3(.22f, -.29f, 0f) * scaleFactor);
+                lampBoundsCenter = clone.transform.localPosition + clone.transform.localRotation * (bounds.center * scaleFactor);
+                lampBoundsExtents = new Vector3(bounds.extents.z, bounds.extents.y, bounds.extents.x) * scaleFactor + Vector3.one * .006f;
+            }
             return clone;
         }
 

@@ -31,6 +31,8 @@ namespace EcoElectry.Unity.Player
         private InputAction drive;
         private Quaternion steeringWheelRest;
         private float steerAngle;
+        private float cabinSteerAngle;
+        private FirstPersonBody cabinDriver;
         private bool parked;
         private bool cinematic;
         private float cinematicSpeed;
@@ -69,7 +71,18 @@ namespace EcoElectry.Unity.Player
             foreach (Wheel wheel in wheels)
                 if (wheel.collider != null) wheel.collider.motorTorque = 0f;
         }
-        private void OnDestroy() => drive?.Dispose();
+        private void OnDestroy()
+        {
+            drive?.Dispose();
+            cabinDriver?.Dispose();
+        }
+
+        internal void ShowCabinDriver(bool visible, Transform view)
+        {
+            if (visible && cabinDriver == null && steeringWheel != null)
+                cabinDriver = FirstPersonBody.CreateSeated(transform, view, steeringWheel, FirstPersonAvatar.Load()?.Prefab);
+            cabinDriver?.SetSeatedVisibility(visible);
+        }
 
         private void OnCollisionEnter(Collision collision)
         {
@@ -151,15 +164,20 @@ namespace EcoElectry.Unity.Player
 
         private void LateUpdate()
         {
-            if (cinematic) return;
-            foreach (Wheel wheel in wheels)
+            if (!cinematic)
             {
-                if (wheel.visual == null) continue;
-                wheel.collider.GetWorldPose(out Vector3 position, out Quaternion rotation);
-                wheel.visual.SetPositionAndRotation(position, rotation);
+                foreach (Wheel wheel in wheels)
+                {
+                    if (wheel.visual == null) continue;
+                    wheel.collider.GetWorldPose(out Vector3 position, out Quaternion rotation);
+                    wheel.visual.SetPositionAndRotation(position, rotation);
+                }
             }
-            if (steeringWheel != null)
-                steeringWheel.localRotation = steeringWheelRest * Quaternion.Euler(0f, 0f, -3f * steerAngle);
+            if (steeringWheel == null) return;
+            cabinSteerAngle = Mathf.Lerp(cabinSteerAngle, cinematic || parked ? 0f : steerAngle,
+                1f - Mathf.Exp(-18f * Time.deltaTime));
+            steeringWheel.localRotation = steeringWheelRest * Quaternion.Euler(0f, 0f, -2f * cabinSteerAngle);
+            cabinDriver?.PoseSeatedDriver(steeringWheel, cabinSteerAngle / 33f);
         }
 
         internal void BeginCinematicMotion()

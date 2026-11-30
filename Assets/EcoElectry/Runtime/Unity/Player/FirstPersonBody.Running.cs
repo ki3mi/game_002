@@ -123,7 +123,7 @@ namespace EcoElectry.Unity.Player
 
         private void BeginRunningStride(float speed, Vector3 direction, float elapsed)
         {
-            float stride = Mathf.Lerp(.905f, 1.31f, fastRun);
+            float stride = Mathf.Lerp(.905f, 1.36f, fastRun);
             runStepTime = Mathf.Clamp(stride / Mathf.Max(speed, 1f), .185f, .285f);
             runContactShare = Mathf.Lerp(.74f, .59f, fastRun);
             runCycle = Mathf.Clamp01(elapsed / runStepTime);

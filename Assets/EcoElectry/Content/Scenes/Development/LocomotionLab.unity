@@ -1893,7 +1893,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Player.HorrorCorridorExplorer
   controls: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   view: {fileID: 1676681342}
-  bodyPrefab: {fileID: 720732605885638316, guid: 01551a43ba1f3a14a875fdbb9a4b217f, type: 3}
+  bodyPrefab: {fileID: 0}
   flashlight: {fileID: 780200730}
   flashlightBinding: <Keyboard>/f
   flashlightStartsOn: 0

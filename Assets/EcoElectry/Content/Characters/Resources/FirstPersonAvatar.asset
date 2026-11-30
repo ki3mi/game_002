@@ -12,4 +12,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a7ae9dc5833b8f445b4ba7ec66457dae, type: 3}
   m_Name: FirstPersonAvatar
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Player.FirstPersonAvatar
+  defaultBody: 0
   playerPrefab: {fileID: 720732605885638316, guid: 01551a43ba1f3a14a875fdbb9a4b217f, type: 3}
+  femalePrefab: {fileID: 1238483489387631688, guid: 3bc4eae6d40d35a4787ef13310873e1c, type: 3}

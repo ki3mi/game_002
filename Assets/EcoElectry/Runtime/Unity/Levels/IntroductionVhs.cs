@@ -10,8 +10,10 @@ namespace EcoElectry.Unity.Levels
 
         private const float Reach = 2.25f;
         private const float GripRange = .80f;
-        private static readonly Vector3 GripOffset = new(.082f, .029f, -.104f);
-        private static readonly Quaternion GripRotation = Quaternion.Euler(11f, -5f, -8f);
+        // Approach the right edge from behind it. Socket up is the back of the hand, so the thumb
+        // lies over the label and the other fingers can support the cassette from underneath.
+        private static readonly Vector3 GripOffset = new(.151f, .004f, -.069f);
+        private static readonly Quaternion GripRotation = Quaternion.LookRotation(new Vector3(-.34f, 0f, 1f), Vector3.right);
         private static readonly Quaternion HoldTilt = Quaternion.Euler(-42f, -12f, -11f);
         private readonly Transform cassette;
         private readonly Transform deck;

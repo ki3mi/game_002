@@ -81,6 +81,9 @@ namespace EcoElectry.Unity.Levels
             phase = Phase.Opening;
             cabinCamera = cockpit.GetComponent<Camera>();
             cabinListener = cockpit.GetComponent<AudioListener>();
+            // Frame the dashboard from the seated driver's eye line.
+            cabinCamera.transform.localPosition += Vector3.forward * .25f;
+            cabinCamera.transform.localRotation *= Quaternion.Euler(10.5f, 0f, 0f);
             openingLens = openingView.fieldOfView;
             arrivalLens = arrivalView.fieldOfView;
             sky.SampleRoad(0f, out Vector3 center, out Vector3 tangent);
@@ -487,6 +490,7 @@ namespace EcoElectry.Unity.Levels
             bool useCabin = view == cockpit;
             cabinCamera.enabled = useCabin;
             cabinListener.enabled = useCabin;
+            truck.ShowCabinDriver(useCabin, cabinCamera.transform);
             if (view != null && !useCabin) view.SetActive(true);
         }
 

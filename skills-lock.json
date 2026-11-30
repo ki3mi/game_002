@@ -1,0 +1,40 @@
+{
+  "version": 2,
+  "skills": {
+    "procedural-animation-ik": {
+      "source": "nlelouche/Unity-SkillForge",
+      "commit": "1a70cd43ffc49cf0255ca8a1dffba66c3e72900a",
+      "sourceType": "github",
+      "skillPath": ".agent/skills/04-visuals-audio/procedural-animation-ik/SKILL.md",
+      "computedHash": "fb716fc953fe0b5514edd0e9b040eddb7ae014076b5ae3ecf2b1ed677f295b60"
+    },
+    "scenario-unity-animation": {
+      "source": "scenario-labs/skills",
+      "commit": "0a105d211a153584e697583b1f33d3562bcd6ab9",
+      "sourceType": "github",
+      "skillPath": "skills/game-engines/unity/scenario-unity-animation/SKILL.md",
+      "computedHash": "8e4963c3cc67ab37c7c27458743e59e158dde0f9ed73b6a19e68c853ea01bea2"
+    },
+    "scenario-unity-expert": {
+      "source": "scenario-labs/skills",
+      "commit": "0a105d211a153584e697583b1f33d3562bcd6ab9",
+      "sourceType": "github",
+      "skillPath": "skills/game-engines/unity/scenario-unity-expert/SKILL.md",
+      "computedHash": "ffd8a8ecbc17082f5de9d014be26d725423bf2a0381fac5ea4cb0567a576f76c"
+    },
+    "scenario-unity-gameplay": {
+      "source": "scenario-labs/skills",
+      "commit": "0a105d211a153584e697583b1f33d3562bcd6ab9",
+      "sourceType": "github",
+      "skillPath": "skills/game-engines/unity/scenario-unity-gameplay/SKILL.md",
+      "computedHash": "8f91c114a39dabda674793d0c0da32d5ba5fffdffb757bbc45c7847f6d470e50"
+    },
+    "unity-animation": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/unity/unity-animation/SKILL.md",
+      "computedHash": "4f54d47fd9bd3226f7cb567aee41c117bd2ee113668a26bea719277e71a910e4"
+    }
+  }
+}

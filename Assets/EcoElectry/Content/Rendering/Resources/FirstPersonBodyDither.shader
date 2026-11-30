@@ -15,6 +15,7 @@ Shader "EcoElectry/First Person Body Dither"
         _EmissionColor("Emission Color", Color) = (0,0,0,0)
         [HideInInspector] _Surface("Surface", Float) = 0
         [HideInInspector] _BodyLining("Body Lining", Float) = 0
+        [HideInInspector] _CabinBody("Cabin Body", Float) = 0
     }
     SubShader
     {
@@ -51,6 +52,9 @@ Shader "EcoElectry/First Person Body Dither"
             float4 _BodyRightElbow;
             float4 _BodyChestUp;
             float _BodyLining;
+            float _CabinBody;
+            float4 _CabinLeftWrist;
+            float4 _CabinRightWrist;
 
             float ArmCoverage(float3 fromShoulder, float3 axis)
             {
@@ -72,8 +76,8 @@ Shader "EcoElectry/First Person Body Dither"
                 if (_BodyLining > .5)
                 {
                     float rim = smoothstep(.29, .5, length(input.uv - .5));
-                    if (_BodyLining < 1.5)
-                        clip(smoothstep(.075, .15, depth) * (1.0 - rim * .24) - threshold);
+                    if (_BodyLining < 1.5 || _CabinBody > .5)
+                        clip(smoothstep(lerp(.075, .17, _CabinBody), lerp(.15, .22, _CabinBody), depth) * (1.0 - rim * .24) - threshold);
                     color = half4(shadow * lerp(.88h, 1.h, rim), 1.h);
                     return;
                 }
@@ -84,10 +88,19 @@ Shader "EcoElectry/First Person Body Dither"
                 float outerArm = smoothstep(.123, .16, abs(dot(fromShoulderCenter, acrossShoulders)));
                 float arm = max(ArmCoverage(left, _BodyLeftElbow.xyz - _BodyLeftShoulder.xyz),
                     ArmCoverage(right, _BodyRightElbow.xyz - _BodyRightShoulder.xyz)) * outerArm;
+                if (_CabinBody > .5)
+                {
+                    float forearm = max(ArmCoverage(input.positionWS - _BodyLeftElbow.xyz, _CabinLeftWrist.xyz - _BodyLeftElbow.xyz),
+                        ArmCoverage(input.positionWS - _BodyRightElbow.xyz, _CabinRightWrist.xyz - _BodyRightElbow.xyz));
+                    arm = smoothstep(.18, .65, max(arm, forearm));
+                }
                 float across = smoothstep(.125, .255, abs(viewPosition.x));
                 float belowShoulder = 1.0 - smoothstep(-.14, -.055, max(left.y, right.y));
                 float cutoff = lerp(.095, .20, down * (1.0 - across * belowShoulder));
                 half coverage = lerp(smoothstep(cutoff, cutoff + .045, depth), 1.0, arm);
+                // Clear the seat-side body near the fixed camera while keeping the arms visible on the wheel.
+                float cabinCoverage = lerp(smoothstep(.34, .42, depth), smoothstep(.105, .18, depth), arm);
+                coverage *= lerp(1.0, cabinCoverage, _CabinBody);
                 clip(coverage - threshold);
                 // A crossing camera sees the inside of the garment as opaque shadow.
                 if (!IS_FRONT_VFACE(face, true, false))
