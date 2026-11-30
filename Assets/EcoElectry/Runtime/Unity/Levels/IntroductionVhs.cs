@@ -144,13 +144,15 @@ namespace EcoElectry.Unity.Levels
             video.loopPointReached += OnVideoEnded;
         }
 
-        internal void Tick(Camera view, bool canInteract)
+        internal void Tick(Camera view, bool canInteract, Player.HorrorCorridorExplorer explorer)
         {
             if (view == null) return;
+            Transform eyes = explorer != null ? explorer.Eyes : view.transform;
             if (state == State.PickingUp)
             {
                 float t = Advance(0.52f);
-                MoveTape(start, HeldPose(view), t, Vector3.up * 0.13f);
+                MoveTape(start, HeldPose(view, eyes), t, Vector3.up * 0.13f);
+                explorer?.FollowProp(tape);
                 if (t >= 1f) state = State.Holding;
                 return;
             }
@@ -159,6 +161,7 @@ namespace EcoElectry.Unity.Levels
             {
                 float t = Advance(0.50f);
                 MoveTape(start, SlotPose(-0.135f), t, Vector3.up * 0.09f);
+                explorer?.FollowProp(tape);
                 if (t >= 1f) Begin(State.Inserting);
                 return;
             }
@@ -167,6 +170,7 @@ namespace EcoElectry.Unity.Levels
             {
                 float t = Advance(0.55f);
                 MoveTape(start, SlotPose(0.103f), t, Vector3.zero);
+                explorer?.FollowProp(tape);
                 float open = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.08f, 0.46f, t));
                 float close = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.80f, 1f, t));
                 flap.localRotation = Quaternion.Euler(-82f * open * (1f - close), 0f, 0f);
@@ -176,12 +180,13 @@ namespace EcoElectry.Unity.Levels
 
             if (state == State.Holding)
             {
-                Pose held = HeldPose(view);
+                Pose held = HeldPose(view, eyes);
                 tape.SetPositionAndRotation(held.position, held.rotation);
+                explorer?.FollowProp(tape);
             }
 
             if (!canInteract || state == State.Playing ||
-                !Physics.Raycast(view.transform.position, view.transform.forward, out RaycastHit hit, Reach,
+                !Physics.Raycast(eyes.position, eyes.forward, out RaycastHit hit, Reach,
                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 HidePrompt();
@@ -197,10 +202,18 @@ namespace EcoElectry.Unity.Levels
             }
 
             prompt = take ? "E  Recoger cinta VHS" : "E  Insertar cinta VHS";
+            if (take) explorer?.FocusHand(cassette, hit.point);
             if (Keyboard.current?.eKey.wasPressedThisFrame != true) return;
             HidePrompt();
-            if (take) PickUp();
-            else Begin(State.Aligning);
+            void UseTape()
+            {
+                if (take && state == State.OnBench && Vector3.Distance(eyes.position, cassette.position) <= Reach + .25f)
+                    PickUp();
+                else if (!take && state == State.Holding)
+                    Begin(State.Aligning);
+            }
+            if (explorer != null) explorer.InteractWithHand(UseTape);
+            else UseTape();
         }
 
         internal void DrawPrompt()
@@ -258,8 +271,11 @@ namespace EcoElectry.Unity.Levels
             if (next == State.Inserting) GameplayAudio.Play(deck, GameplayAudio.Shared?.vhsInsert, .72f, 5f);
         }
 
-        private static Pose HeldPose(Camera view) =>
-            new(view.ViewportToWorldPoint(new Vector3(0.67f, 0.24f, 0.69f)), view.transform.rotation * HoldTilt);
+        private static Pose HeldPose(Camera view, Transform eyes)
+        {
+            Vector3 cameraLocal = view.transform.InverseTransformPoint(view.ViewportToWorldPoint(new Vector3(.67f, .24f, .69f)));
+            return new Pose(eyes.TransformPoint(cameraLocal), eyes.rotation * HoldTilt);
+        }
 
         private Pose SlotPose(float depth) =>
             new(deck.TransformPoint(slot + Vector3.forward * depth), deck.rotation);

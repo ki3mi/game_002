@@ -160,22 +160,12 @@ namespace EcoElectry.Unity.Levels
                 return;
             }
 
-            float width = Mathf.Min(440f, Screen.width - 24f);
-            var sheet = new Rect((Screen.width - width) * .5f, (Screen.height - 232f) * .5f, width, 232f);
-            MaintenanceUi.Paint(sheet, MaintenanceUi.Dark);
-            MaintenanceUi.Paint(new Rect(sheet.x, sheet.y, sheet.width, 3f), MaintenanceUi.Brass);
-            GUILayout.BeginArea(new Rect(sheet.x + 14f, sheet.y + 13f, sheet.width - 28f, sheet.height - 26f));
-            GUILayout.Label("Saltos de prueba · Capítulo 00");
-            GUILayout.Space(7f);
-            int destination = -1;
-            if (GUILayout.Button("Estacionamiento · llegada al colegio", MaintenanceUi.ButtonStyle, GUILayout.Height(35))) destination = 0;
-            if (GUILayout.Button("Mantenimiento · antes del VHS", MaintenanceUi.ButtonStyle, GUILayout.Height(35))) destination = 1;
-            if (GUILayout.Button("Tutorial · después del VHS", MaintenanceUi.ButtonStyle, GUILayout.Height(35))) destination = 2;
-            if (GUILayout.Button("Volver · L / Esc", MaintenanceUi.ButtonStyle, GUILayout.Height(31))) destination = 3;
-            GUILayout.EndArea();
+            bool canChange = phase == Phase.Walking && walkingExplorer?.CanChangePerspective == true;
+            int destination = IntroductionDevelopmentMenu.Draw(walkingExplorer?.IsThirdPerson == true, canChange);
             if (destination < 0) return;
             SetCheatsOpen(false);
-            if (destination < 3) JumpTo(destination);
+            if (destination == IntroductionDevelopmentMenu.ChangeView) walkingExplorer.TogglePerspective();
+            else if (destination != IntroductionDevelopmentMenu.Close) JumpTo(destination);
         }
 
         private void SetCheatsOpen(bool value)
@@ -312,7 +302,7 @@ namespace EcoElectry.Unity.Levels
                     OpenMaintenanceAccess(playSound: true);
                 guilleCall.Waypoint.Update(walkingView, position, guardWaypoint, maintenanceWaypoint,
                     guard == null || guard.Finished);
-                vhs?.Tick(walkingView, walkingExplorer?.IsImageMenuOpen != true && (guard == null || guard.Finished));
+                vhs?.Tick(walkingView, walkingExplorer?.IsImageMenuOpen != true && (guard == null || guard.Finished), walkingExplorer);
                 workshopTutorial?.SetTutorialStarted(vhs?.Finished == true);
                 if (guilleCall.Waypoint.ReachedWorkshop) ShowWorkshopGuide();
             }

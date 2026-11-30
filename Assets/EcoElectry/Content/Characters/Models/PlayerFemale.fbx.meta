@@ -1,0 +1,266 @@
+fileFormatVersion: 2
+guid: 2f6e44c922e0e6645b8f73f58c37a2e2
+ModelImporter:
+  serializedVersion: 24600
+  internalIDToNameTable: []
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Amarillo_PlayerFemale
+    second: {fileID: 2100000, guid: 4e3d12f254ab0da48bbeb861c93aae18, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Boca_PlayerFemale
+    second: {fileID: 2100000, guid: 616fd9ae1c2b580468ffc75575cdf8f2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Bolsillo_PlayerFemale
+    second: {fileID: 2100000, guid: 636514f66cd7b7f4a9e14fbf5f804a39, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_BrilloOjo_PlayerFemale
+    second: {fileID: 2100000, guid: 42ab61ca76ccca749814ac8d04890dbc, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_CabelloClaro_PlayerFemale
+    second: {fileID: 2100000, guid: 4471c6059dd713146bd8ee930667a010, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_CabelloSombra_PlayerFemale
+    second: {fileID: 2100000, guid: d3cbc1c099d8aab439b23f2092fe7c5e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Cabello_PlayerFemale
+    second: {fileID: 2100000, guid: 85ac9430e844c9541a931d82bed04d85, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Camiseta_PlayerFemale
+    second: {fileID: 2100000, guid: a41e200c237972649b4fe5c53d41ef61, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Chaqueta_PlayerFemale
+    second: {fileID: 2100000, guid: e402fd99cf4a2ae41978f8cd5cbbf233, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Cinturon_PlayerFemale
+    second: {fileID: 2100000, guid: aac6e0eb699500642abc7b0dbbfaa4b0, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Clip_PlayerFemale
+    second: {fileID: 2100000, guid: 9dd17fcb028063b49a04ebf0f78177a1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Cordon_PlayerFemale
+    second: {fileID: 2100000, guid: 65a0952175979d84da8d5a78ec65d2d7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Costura_PlayerFemale
+    second: {fileID: 2100000, guid: 8619bf7bbfec4d344956b649551933ff, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Cuello_PlayerFemale
+    second: {fileID: 2100000, guid: e36be733f245b4140a120171b22fa6cc, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_CueroClaro_PlayerFemale
+    second: {fileID: 2100000, guid: 79d31b89a6354a4469a0587a6e8d0fb9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Cuero_PlayerFemale
+    second: {fileID: 2100000, guid: e147ca4d08d989b4b936e96aed65ecb1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Dobladillo_PlayerFemale
+    second: {fileID: 2100000, guid: 46e75ecfc0d19424283f84742ad25a69, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Labio_PlayerFemale
+    second: {fileID: 2100000, guid: 55b724ddc76b7f54a9008ea541ce36b8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Mango_PlayerFemale
+    second: {fileID: 2100000, guid: f21a3081a79085f43942a45a0349c5a7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Metal_PlayerFemale
+    second: {fileID: 2100000, guid: 815f3dfc6e190f94585bd8a65d082acd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Ojo_PlayerFemale
+    second: {fileID: 2100000, guid: fa0d839db4af53949868e1bb5b951ea2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Oreja_PlayerFemale
+    second: {fileID: 2100000, guid: 6c820cd2a4d4c244faf59d6e23ea73ee, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_PantalonSombra_PlayerFemale
+    second: {fileID: 2100000, guid: bfb72049159559c41bbe85b9dbf3be92, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Pantalon_PlayerFemale
+    second: {fileID: 2100000, guid: 9d53d006c70209844a83cda753d1b364, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Pecas_PlayerFemale
+    second: {fileID: 2100000, guid: 8208fdff7257b4645bfc487ecf43c2b2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Pestana_PlayerFemale
+    second: {fileID: 2100000, guid: 1cab5d5d658c84646afbc856c1053d9e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_PielSombra_PlayerFemale
+    second: {fileID: 2100000, guid: dba4b935ec6a0554b83575aef451f7ff, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Piel_PlayerFemale
+    second: {fileID: 2100000, guid: 46d55745ef7c53c42889bd6c73c30c72, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Suela_PlayerFemale
+    second: {fileID: 2100000, guid: f6f53d85ed41d0142a1a127555f630b7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Una_PlayerFemale
+    second: {fileID: 2100000, guid: 83491a59e309b07419c322e80555460d, type: 2}
+  materials:
+    materialImportMode: 1
+    materialName: 0
+    materialSearch: 1
+    materialLocation: 1
+    searchTexturesGlobally: 0
+  animations:
+    legacyGenerateAnimations: 4
+    bakeSimulation: 0
+    resampleCurves: 1
+    optimizeGameObjects: 0
+    removeConstantScaleCurves: 0
+    motionNodeName: 
+    animationImportErrors: 
+    animationImportWarnings: 
+    animationRetargetingWarnings: 
+    animationDoRetargetingWarnings: 0
+    importAnimatedCustomProperties: 0
+    importConstraints: 0
+    animationCompression: 1
+    animationRotationError: 0.5
+    animationPositionError: 0.5
+    animationScaleError: 0.5
+    animationWrapMode: 0
+    extraExposedTransformPaths: []
+    extraUserProperties: []
+    clipAnimations: []
+    isReadable: 1
+  meshes:
+    lODScreenPercentages: []
+    globalScale: 1
+    meshCompression: 0
+    addColliders: 0
+    useSRGBMaterialColor: 1
+    sortHierarchyByName: 1
+    preBakeConvexCollisionMesh: 0
+    preBakeTriangleCollisionMesh: 0
+    importPhysicalCameras: 1
+    importVisibility: 1
+    importBlendShapes: 1
+    importCameras: 1
+    importLights: 1
+    nodeNameCollisionStrategy: 1
+    fileIdsGeneration: 2
+    swapUVChannels: 0
+    generateSecondaryUV: 0
+    useFileUnits: 1
+    keepQuads: 0
+    weldVertices: 1
+    bakeAxisConversion: 1
+    preserveHierarchy: 1
+    skinWeightsMode: 0
+    maxBonesPerVertex: 4
+    minBoneWeight: 0.001
+    optimizeBones: 1
+    generateMeshLods: 0
+    meshLodGenerationFlags: 0
+    maximumMeshLod: -1
+    importUVs: -1
+    importVertexColors: 1
+    meshOptimizationFlags: -1
+    indexFormat: 0
+    secondaryUVAngleDistortion: 8
+    secondaryUVAreaDistortion: 15.000001
+    secondaryUVHardAngle: 88
+    secondaryUVMarginMethod: 1
+    secondaryUVMinLightmapResolution: 40
+    secondaryUVMinObjectScale: 1
+    secondaryUVPackMargin: 4
+    useFileScale: 1
+    strictVertexDataChecks: 0
+  tangentSpace:
+    normalSmoothAngle: 60
+    normalImportMode: 0
+    tangentImportMode: 3
+    normalCalculationMode: 4
+    legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 0
+    blendShapeNormalImportMode: 1
+    normalSmoothingSource: 0
+    calculateBlendshapeNormalsDeltaFromImportedNormals: 0
+  referencedClips: []
+  importAnimation: 0
+  humanDescription:
+    serializedVersion: 3
+    human: []
+    skeleton: []
+    armTwist: 0.5
+    foreArmTwist: 0.5
+    upperLegTwist: 0.5
+    legTwist: 0.5
+    armStretch: 0.05
+    legStretch: 0.05
+    feetSpacing: 0
+    globalScale: 1
+    rootMotionBoneName: 
+    hasTranslationDoF: 0
+    hasExtraRoot: 0
+    skeletonHasParents: 1
+  lastHumanDescriptionAvatarSource: {instanceID: 0}
+  autoGenerateAvatarMappingIfUnspecified: 1
+  animationType: 2
+  humanoidOversampling: 1
+  avatarSetup: 0
+  addHumanoidExtraRootOnlyWhenUsingAvatar: 1
+  importBlendShapeDeformPercent: 1
+  remapMaterialsIfMaterialImportModeIsNone: 0
+  additionalBone: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

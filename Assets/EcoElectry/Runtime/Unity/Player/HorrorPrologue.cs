@@ -15,7 +15,7 @@ namespace EcoElectry.Unity.Player
     {
         private static readonly Vector3 Corner = new(0f, 0f, 12.2f);
         private static readonly Vector3 BoardApproach = new(12.55f, 0f, 12.2f);
-        private const float RevealTime = .24f;
+        private const float RevealTime = .18f;
         private const float DarkenTime = .065f;
         private const float HiddenTime = .07f;
         private const float CloseUpTime = .44f;

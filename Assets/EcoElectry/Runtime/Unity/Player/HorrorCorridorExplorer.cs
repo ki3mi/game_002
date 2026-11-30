@@ -10,6 +10,7 @@ namespace EcoElectry.Unity.Player
     {
         [SerializeField] private InputActionAsset controls;
         [SerializeField] private Camera view;
+        [SerializeField] private GameObject bodyPrefab;
         [SerializeField] private Light flashlight;
         [SerializeField] private string flashlightBinding = "<Keyboard>/f";
         [SerializeField] private bool flashlightStartsOn = true;
@@ -46,13 +47,30 @@ namespace EcoElectry.Unity.Player
         private AudioSource schoolAmbience;
         private float bobWeight;
         private bool sprintLatched;
+        private FirstPersonBody presentation;
+        private Vector3 groundVelocity;
+        private Vector3 walkIntent;
+        private Transform eyes;
+        private RaycastHit[] cameraHits;
+        private bool thirdPerson;
+        private float cameraDistance = -1f;
+        internal Transform Eyes => eyes != null ? eyes : view.transform;
+        internal Ray AimRay => new(Eyes.position, Eyes.forward);
+        internal bool CanChangePerspective => isActiveAndEnabled && presentation != null && view.isActiveAndEnabled;
+        internal bool IsThirdPerson => thirdPerson;
+        internal bool CanReach => isActiveAndEnabled && view != null && view.isActiveAndEnabled && Time.timeScale > 0f &&
+            Cursor.lockState == CursorLockMode.Locked && !IsImageMenuOpen && survival?.BlocksExplorerInput != true;
         internal bool IsImageMenuOpen => brightness?.IsOpen == true;
 
         internal void ResetMovement()
         {
             velocity = Vector3.zero;
+            groundVelocity = Vector3.zero;
+            walkIntent = Vector3.zero;
+            presentation?.Reset();
             fallSpeed = 0f;
             pitch = 0f;
+            cameraDistance = -1f;
             phase = 0f;
             stepDistance = 0f;
             bobWeight = 0f;
@@ -80,7 +98,14 @@ namespace EcoElectry.Unity.Player
             flashlightIntensity = flashlight.intensity;
             flashlightFlicker = new CorridorFlicker(flashlightFlickerInterval, Time.time);
             flashlight.enabled = flashlightStartsOn;
+            eyes = new GameObject("Punto de vista del jugador").transform;
+            eyes.SetParent(view.transform.parent, false);
             ApplyView();
+            if (gameObject.scene.name is "HorrorCorridorPrototype" or "Level00-Introduction" or "Level01" or "Level02")
+            {
+                presentation = FirstPersonBody.Create(transform, body, eyes, bodyPrefab != null ? bodyPrefab : FirstPersonAvatar.Load());
+                if (presentation != null) gameObject.AddComponent<FirstPersonBodyDriver>();
+            }
         }
 
         private void OnEnable()
@@ -108,6 +133,10 @@ namespace EcoElectry.Unity.Player
             stepDistance = 0f;
             if (flashlightFlicker != null && flashlight != null) flashlight.intensity = flashlightIntensity;
             velocity = Vector3.zero;
+            groundVelocity = Vector3.zero;
+            walkIntent = Vector3.zero;
+            RestoreFirstPerson();
+            presentation?.Release();
             fallSpeed = 0f;
             bobWeight = 0f;
             sprintLatched = false;
@@ -120,6 +149,8 @@ namespace EcoElectry.Unity.Player
             look?.Dispose();
             sprint?.Dispose();
             toggleLight?.Dispose();
+            presentation?.Dispose();
+            if (eyes != null) Destroy(eyes.gameObject);
         }
 
         private void OnApplicationFocus(bool focused)
@@ -135,9 +166,11 @@ namespace EcoElectry.Unity.Player
 
         private void Update()
         {
+            walkIntent = Vector3.zero;
             if (survival != null && survival.BlocksExplorerInput)
             {
                 velocity = Vector3.zero;
+                groundVelocity = Vector3.zero;
                 bobWeight = 0f;
                 return;
             }
@@ -162,6 +195,7 @@ namespace EcoElectry.Unity.Player
             {
                 brightness.Open();
                 velocity = Vector3.zero;
+                groundVelocity = Vector3.zero;
                 bobWeight = 0f;
                 SetCursorLocked(false);
                 return;
@@ -192,8 +226,11 @@ namespace EcoElectry.Unity.Player
         private void Walk(Vector2 input, float dt, bool sprinting)
         {
             input = Vector2.ClampMagnitude(input, 1f);
+            // Allow forward and forward-diagonal sprint, including analog input.
+            sprinting = sprinting && input.y > .1f && input.y >= Mathf.Abs(input.x) * .65f;
             float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f);
             Vector3 target = transform.TransformDirection(new Vector3(input.x, 0f, input.y)) * speed;
+            walkIntent = target;
             Vector3 previousVelocity = velocity;
             velocity = Vector3.MoveTowards(velocity, target, speed * dt / accelerationTime);
             fallSpeed = body.isGrounded ? -2f : fallSpeed + Physics.gravity.y * dt;
@@ -203,6 +240,7 @@ namespace EcoElectry.Unity.Player
             Vector3 actual = transform.position - before;
             actual.y = 0f;
             float distance = (contacts & CollisionFlags.Below) != 0 ? actual.magnitude : 0f;
+            groundVelocity = distance > 0f ? actual / dt : Vector3.zero;
             phase = Mathf.Repeat(phase + distance * Mathf.PI / stepLength, Mathf.PI * 2f);
             UpdateFootsteps(distance, sprinting);
             float speedWeight = Mathf.Clamp01(distance / (dt * speed));
@@ -240,6 +278,51 @@ namespace EcoElectry.Unity.Player
                 flashlight.intensity = flashlightIntensity * (1f - flashlightFlickerDepth * flashlightFlicker.Sample(Time.time));
         }
 
+        public void FocusHand(Transform anchor, Vector3 point)
+        {
+            if (CanReach) presentation?.Focus(anchor, point);
+        }
+
+        public void InteractWithHand(System.Action action)
+        {
+            if (presentation == null) action();
+            else if (CanReach) presentation.Interact(action);
+        }
+
+        internal void FollowProp(Transform prop) => presentation?.FollowProp(prop);
+
+        internal void ShowHeldItem(GameObject model, bool flashlight = false) => presentation?.HoldItem(model, flashlight);
+
+        internal void PresentBody()
+        {
+            if (!isActiveAndEnabled || view == null || !view.isActiveAndEnabled) return;
+            bool canAnimate = survival?.BlocksExplorerInput != true && !IsImageMenuOpen;
+            presentation?.Tick(canAnimate ? groundVelocity : Vector3.zero, canAnimate ? walkIntent : Vector3.zero,
+                walkSpeed, CanReach, body.isGrounded, Time.deltaTime);
+        }
+
+        private void RestoreFirstPerson()
+        {
+            if (!thirdPerson) return;
+            thirdPerson = false;
+            presentation?.SetThirdPerson(false);
+            ApplyView();
+        }
+
+        internal void TogglePerspective()
+        {
+            if (!CanChangePerspective) return;
+            if (thirdPerson)
+            {
+                RestoreFirstPerson();
+                return;
+            }
+
+            thirdPerson = true;
+            cameraDistance = -1f;
+            ApplyView();
+        }
+
         internal void PresentBeam(bool enabled)
         {
             if (flashlight == null || flashlight.enabled == enabled) return;
@@ -265,8 +348,48 @@ namespace EcoElectry.Unity.Player
             float halfPlane = Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * 0.5f);
             float planeRadius = view.nearClipPlane * Mathf.Sqrt(1f + halfPlane * halfPlane * (1f + view.aspect * view.aspect));
             float clearance = Mathf.Max(0f, body.radius - body.skinWidth - capDistance - planeRadius);
-            view.transform.localPosition = Vector3.up * eyeHeight + Vector3.ClampMagnitude(offset, clearance);
-            view.transform.localRotation = Quaternion.Euler(pitch, 0f, rollDegrees * side);
+            eyes.SetLocalPositionAndRotation(Vector3.up * eyeHeight + Vector3.ClampMagnitude(offset, clearance),
+                Quaternion.Euler(pitch, 0f, rollDegrees * side));
+            if (!thirdPerson)
+            {
+                view.transform.SetPositionAndRotation(eyes.position, eyes.rotation);
+                return;
+            }
+
+            ApplyChaseView();
+        }
+
+        private void ApplyChaseView()
+        {
+            Vector3 pivot = eyes.position - transform.up * .20f;
+            Quaternion orbit = transform.rotation * Quaternion.Euler(Mathf.Clamp(pitch, -32f, 50f), 0f, 0f);
+            Vector3 follow = orbit * new Vector3(.34f, .53f, -2.70f);
+            Vector3 direction = follow.normalized;
+            float available = follow.magnitude;
+            cameraHits ??= new RaycastHit[16];
+            int count = Physics.SphereCastNonAlloc(pivot, .18f, direction, cameraHits, available,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                if (cameraHits[i].collider.transform.IsChildOf(transform)) continue;
+                available = Mathf.Min(available, Mathf.Max(0f, cameraHits[i].distance - .06f));
+            }
+
+            cameraDistance = cameraDistance < 0f || available < cameraDistance || MaintenanceUi.ReducedMotion
+                ? available
+                : Mathf.Lerp(cameraDistance, available, 1f - Mathf.Exp(-11f * Time.unscaledDeltaTime));
+            Vector3 position = pivot + direction * cameraDistance;
+            // Fall back to the eye pose when geometry leaves no room behind the avatar.
+            bool outside = cameraDistance > .78f;
+            presentation.SetThirdPerson(outside);
+            if (!outside)
+            {
+                view.transform.SetPositionAndRotation(eyes.position, eyes.rotation);
+                return;
+            }
+
+            Vector3 target = pivot + orbit * new Vector3(.12f, -.39f, .70f);
+            view.transform.SetPositionAndRotation(position, Quaternion.LookRotation(target - position, transform.up));
         }
     }
 }

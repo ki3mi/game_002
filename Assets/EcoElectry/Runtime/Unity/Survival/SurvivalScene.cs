@@ -44,6 +44,7 @@ namespace EcoElectry.Unity.Survival
         private bool tutorialLightTried;
         private GameObject workshopFlashlight;
         private bool aimedFlashlight;
+        private float openFlashlightAt;
         private string inspectedPart;
         private string aimedPart;
 
@@ -98,6 +99,7 @@ namespace EcoElectry.Unity.Survival
             foreach (BatteryPickup pickup in pickups)
                 if (pickup != null) pickup.ApplySession(session);
             explorer.PresentBeam(equipped && session.HasBeam);
+            if (equipped) explorer.ShowHeldItem(inspectionModels.Flashlight, flashlight: true);
         }
 
         private void OnEnable()
@@ -195,7 +197,13 @@ namespace EcoElectry.Unity.Survival
             }
 
             if (Inspecting || explorer.IsImageMenuOpen || Cursor.lockState != CursorLockMode.Locked) return;
-            Ray aim = view.ViewportPointToRay(new Vector3(.5f, .5f, 0));
+            if (openFlashlightAt > 0f && Time.time >= openFlashlightAt)
+            {
+                openFlashlightAt = 0f;
+                if (session.BeginInspection()) ShowCompartment();
+                return;
+            }
+            Ray aim = explorer.AimRay;
             if (!Physics.Raycast(aim, out RaycastHit hit, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
                 return;
 
@@ -204,38 +212,71 @@ namespace EcoElectry.Unity.Survival
             aimedRepair = hit.collider.GetComponentInParent<FuseRepairInteractable>();
             aimedFlashlight = !equipped && workshopFlashlight != null && hit.transform.IsChildOf(workshopFlashlight.transform);
             if (tutorialMode && equipped) aimedPart = hit.collider.GetComponentInParent<WorkshopInspection>()?.Description;
+            bool repairTarget = aimedRepair != null && aimedRepair.Definition == repairDefinition && repair != null;
+            if (repairTarget || aimedFlashlight || equipped &&
+                (aimedBattery != null && aimedBattery.Available || aimedCase != null || aimedPart != null))
+                explorer.FocusHand(hit.transform, hit.point);
             if (Keyboard.current?.eKey.wasPressedThisFrame != true) return;
-            if (aimedRepair != null && aimedRepair.Definition == repairDefinition && repair != null)
-                InteractRepairWorld(aimedRepair);
+            if (repairTarget)
+            {
+                var target = aimedRepair;
+                explorer.InteractWithHand(() =>
+                {
+                    if (!CanUse(target)) return;
+                    if (target.Type == FuseRepairInteractable.Kind.Spare) explorer.ShowHeldItem(target.gameObject);
+                    InteractRepairWorld(target);
+                });
+            }
             else if (aimedFlashlight)
             {
-                equipped = true;
-                GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
-                workshopFlashlight.SetActive(false);
-                aimedFlashlight = false;
-                session.TryCollect(new BatteryCell("level00/linterna/repuesto", 1.0));
-                if (session.BeginInspection()) ShowCompartment();
-                Notify("Linterna equipada. F para encenderla · I para revisar las baterías.");
+                explorer.InteractWithHand(() =>
+                {
+                    if (equipped || workshopFlashlight == null || !workshopFlashlight.activeInHierarchy ||
+                        Vector3.Distance(explorer.Eyes.position, workshopFlashlight.transform.position) > reach + .3f) return;
+                    equipped = true;
+                    explorer.ShowHeldItem(inspectionModels.Flashlight, flashlight: true);
+                    GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
+                    workshopFlashlight.SetActive(false);
+                    session.TryCollect(new BatteryCell("level00/linterna/repuesto", 1.0));
+                    openFlashlightAt = Time.time + .32f;
+                    Notify("Linterna equipada. F para encenderla · I para revisar las baterías.");
+                });
             }
             else if (!equipped) return;
-            else if (aimedBattery != null && Collect(aimedBattery))
+            else if (aimedBattery != null && aimedBattery.Available)
             {
-                aimedBattery = null;
-                aimedCase = null;
+                var target = aimedBattery;
+                explorer.InteractWithHand(() =>
+                {
+                    if (!CanUse(target) || !Collect(target)) return;
+                    explorer.ShowHeldItem(target.gameObject);
+                });
             }
             else if (aimedCase != null)
             {
-                openCase = aimedCase;
-                panelScroll = Vector2.zero;
-                GetPreview().ShowCase(openCase.IsOpen, openCase.Battery != null && openCase.Battery.Available);
-                HorrorCorridorExplorer.SetCursorLocked(false);
+                var target = aimedCase;
+                explorer.InteractWithHand(() =>
+                {
+                    if (!CanUse(target)) return;
+                    openCase = target;
+                    panelScroll = Vector2.zero;
+                    GetPreview().ShowCase(openCase.IsOpen, openCase.Battery != null && openCase.Battery.Available);
+                    HorrorCorridorExplorer.SetCursorLocked(false);
+                });
             }
             else if (aimedPart != null)
             {
-                inspectedPart = aimedPart;
-                HorrorCorridorExplorer.SetCursorLocked(false);
+                string description = aimedPart;
+                explorer.InteractWithHand(() =>
+                {
+                    inspectedPart = description;
+                    HorrorCorridorExplorer.SetCursorLocked(false);
+                });
             }
         }
+
+        private bool CanUse(Component item) => item != null && item.gameObject.activeInHierarchy &&
+            Vector3.Distance(explorer.Eyes.position, item.transform.position) <= reach + .35f;
 
         private InspectionPreview GetPreview() => preview ??= new InspectionPreview(previewMaterial, inspectionModels);
 

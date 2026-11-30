@@ -1,4 +1,5 @@
 using PuertaAssets;
+using EcoElectry.Unity.Player;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -13,8 +14,13 @@ namespace EcoElectry.Unity.Interaction
 
         private CharacterController explorer;
         private PuertaInteractable door;
+        private HorrorCorridorExplorer player;
 
-        private void Awake() => explorer = GetComponent<CharacterController>();
+        private void Awake()
+        {
+            explorer = GetComponent<CharacterController>();
+            player = GetComponent<HorrorCorridorExplorer>();
+        }
 
         private void LateUpdate()
         {
@@ -31,11 +37,20 @@ namespace EcoElectry.Unity.Interaction
             if (door == null && hit.collider.isTrigger)
                 door = hit.collider.GetComponentInChildren<PuertaInteractable>();
 
-            if (door != null && door.isActiveAndEnabled && Keyboard.current?.eKey.wasPressedThisFrame == true)
+            if (door == null || !door.isActiveAndEnabled) return;
+            PuertaInteractable target = door;
+            Vector3 point = hit.point;
+            player?.FocusHand(hit.transform, point);
+            if (Keyboard.current?.eKey.wasPressedThisFrame != true) return;
+            void MoveDoor()
             {
-                door.Interact(explorer);
-                GameplayAudio.PlayDoor(door.transform);
+                if (target == null || !target.isActiveAndEnabled ||
+                    Vector3.Distance(view.transform.position, point) > reach + .25f) return;
+                target.Interact(explorer);
+                GameplayAudio.PlayDoor(target.transform);
             }
+            if (player != null) player.InteractWithHand(MoveDoor);
+            else MoveDoor();
         }
 
         private void OnGUI()
