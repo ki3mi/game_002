@@ -15,6 +15,7 @@ namespace EcoElectry.Editor.Levels
         private const string NightProfilePath = IntroductionRenderingFolder + "/Level00NightProfile.asset";
         private const string SkyFolder = "Assets/EcoElectry/AllSkyFree/";
         private const string ApproachLightsName = "Farolas de acceso";
+        private const string RoadLightsName = "Farolas del recorrido";
         private const float FourthApproachLightZ = 3347f;
         private static readonly string[] IntroductionSkyMaterials =
         {
@@ -78,9 +79,10 @@ namespace EcoElectry.Editor.Levels
             RemoveChild(lighting, "Luces del colegio");
             Transform fixtures = Group(level.gameObject.scene, lighting, "Luces del colegio");
             Transform approach = BuildApproachLights(level, road);
+            Transform roadLights = BuildRoadLights(level, road);
             foreach (Renderer diffuser in level.GetComponentsInChildren<Renderer>())
             {
-                if (diffuser.transform.IsChildOf(approach)) continue;
+                if (diffuser.transform.IsChildOf(approach) || diffuser.transform.IsChildOf(roadLights)) continue;
                 if (diffuser.name == "PosteLuz_Difusor") AddParkingLamp(fixtures, diffuser);
                 else if (diffuser.name == "LuminariaSolarPoste_Difusor") AddWalkwayLamp(fixtures, diffuser);
             }
@@ -99,11 +101,35 @@ namespace EcoElectry.Editor.Levels
             GameObject level = Array.Find(scene.GetRootGameObjects(), root => root.name == RootName);
             if (level == null) throw new InvalidOperationException("No se encontró el mapa del nivel 00.");
 
-            BuildApproachLights(level.transform, BuildPath(RoadControls, 4f));
+            PathData road = BuildPath(RoadControls, 4f);
+            BuildApproachLights(level.transform, road);
+            BuildRoadLights(level.transform, road);
             EditorSceneManager.MarkSceneDirty(scene);
             if (!EditorSceneManager.SaveScene(scene))
                 throw new InvalidOperationException("No se pudieron guardar las farolas de acceso.");
             AssetDatabase.SaveAssets();
+        }
+
+        internal static void BuildRoadLights(Transform level) => BuildRoadLights(level, BuildPath(RoadControls, 4f));
+
+        private static Transform BuildRoadLights(Transform level, PathData road)
+        {
+            var terrain = TerrainGrid.FromRoot(RequiredChild(level, "Terrain"));
+            Transform highway = RequiredChild(level, "Highway");
+            GameObject prefab = LoadPrefab("Assets/ResourcePack/Poste/Prefabs/PosteLuz.prefab");
+            RemoveChild(highway, RoadLightsName);
+            Transform fixtures = Group(level.gameObject.scene, highway, RoadLightsName);
+            int station = 0;
+            for (float z = 60f; z < 3210f; z += 105f)
+            {
+                Vector3 center = RoadAtZ(road, z);
+                Vector3 forward = FlatDirection(RoadAtZ(road, z - 1f), RoadAtZ(road, z + 1f));
+                Vector3 outward = Vector3.Cross(Vector3.up, forward) * (station % 2 == 0 ? 1f : -1f);
+                Vector3 position = center + outward * (BarrierOffset + 1.35f);
+                position.y = GroundAt(terrain, position.x, position.z);
+                PlaceApproachLamp(prefab, fixtures, $"Farola de ruta {++station:00}", position, center + forward * 3f);
+            }
+            return fixtures;
         }
 
         private static Transform BuildApproachLights(Transform level, PathData road)
@@ -153,7 +179,7 @@ namespace EcoElectry.Editor.Levels
 
             Vector3 emitter = diffuser.bounds.center + Vector3.down * 0.19f;
             Light light = AddIntroductionLight(pole.transform, "Luz de acceso", emitter, Quaternion.LookRotation(target - emitter));
-            TuneIntroductionSpot(light, new Color32(255, 218, 167, 255), 190f, 28f, 68f, 108f, false, 0);
+            TuneIntroductionSpot(light, new Color32(255, 218, 167, 255), 190f, 32f, 74f, 116f, false, 0);
             SetDiffuserGlow(diffuser, "M_Level00_FarolaEncendida", new Color(2.2f, 1.65f, 1.05f));
         }
 
@@ -208,7 +234,7 @@ namespace EcoElectry.Editor.Levels
             float inward = Mathf.Sign(216f - position.x);
             Quaternion rotation = Quaternion.LookRotation(new Vector3(0.48f * inward, -1f, 0.14f));
             Light light = AddIntroductionLight(fixtures, "Farola del estacionamiento", position, rotation);
-            TuneIntroductionSpot(light, new Color32(255, 222, 172, 255), 173f, 31f, 78f, 128f, true, 1);
+            TuneIntroductionSpot(light, new Color32(255, 222, 172, 255), 173f, 35f, 84f, 136f, true, 1);
             SetDiffuserGlow(diffuser, "M_Level00_FarolaEncendida", new Color(2.2f, 1.65f, 1.05f));
         }
 
@@ -216,7 +242,7 @@ namespace EcoElectry.Editor.Levels
         {
             Vector3 position = diffuser.bounds.center + Vector3.down * 0.17f;
             Light light = AddIntroductionLight(fixtures, "Farola del sendero", position, Quaternion.Euler(90f, 0f, 0f));
-            TuneIntroductionSpot(light, new Color32(203, 219, 247, 255), 32f, 13f, 82f, 128f, false, 0);
+            TuneIntroductionSpot(light, new Color32(203, 219, 247, 255), 32f, 16f, 88f, 136f, false, 0);
             SetDiffuserGlow(diffuser, "M_Level00_SenderoEncendido", new Color(1.4f, 1.8f, 2.1f));
         }
 

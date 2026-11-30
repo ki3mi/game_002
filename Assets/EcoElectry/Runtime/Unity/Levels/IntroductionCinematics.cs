@@ -30,6 +30,8 @@ namespace EcoElectry.Unity.Levels
         [SerializeField] private Camera arrivalView;
         [SerializeField] private GameObject cockpit;
         [SerializeField] private AudioSource motor;
+        [SerializeField] private AudioClip vehicleImpact;
+        [SerializeField] private AudioClip[] rainClips;
         [SerializeField] private AudioSource forest;
         [SerializeField] private AudioClip[] guilleCallClips;
         [SerializeField] private Transform guardWaypoint;
@@ -51,6 +53,7 @@ namespace EcoElectry.Unity.Levels
         private IntroductionDrivingCall guilleCall;
         private ChapterPresentation presentation;
         private IntroductionDashboard dashboard;
+        private IntroductionRain rain;
         private float guideStartTime;
         private float guideStartDistance;
         private Camera walkingView;
@@ -67,6 +70,7 @@ namespace EcoElectry.Unity.Levels
         private Transform maintenanceHinge;
         private Quaternion maintenanceOpenRotation;
         private readonly HashSet<AudioSource> vehicleAudio = new();
+        private AudioSource impactAudio;
         private readonly List<AudioSource> parkedAudio = new();
 
         internal bool IsDriving => phase == Phase.Driving;
@@ -90,6 +94,15 @@ namespace EcoElectry.Unity.Levels
             arrivalSequence.stopped += ArrivalStopped;
             vehicleAudio.UnionWith(truck.GetComponentsInChildren<AudioSource>(true));
             vehicleAudio.Add(motor);
+            if (vehicleImpact != null)
+            {
+                impactAudio = truck.gameObject.AddComponent<AudioSource>();
+                impactAudio.playOnAwake = false;
+                impactAudio.spatialBlend = .25f;
+                impactAudio.clip = vehicleImpact;
+                vehicleAudio.Add(impactAudio);
+                truck.Impacted += PlayVehicleImpact;
+            }
             // This loop is the road ambience heard from the cabin.
             vehicleAudio.Add(forest);
             if (motor.clip != null)
@@ -103,10 +116,13 @@ namespace EcoElectry.Unity.Levels
             presentation = ChapterPresentation.Attach(transform);
             presentation.Show("Camino al colegio", true);
             workshopRoom = maintenanceWaypoint != null ? maintenanceWaypoint.parent.parent : null;
+            GameplayAudio.Loop(workshopRoom?.Find("Iluminación/Fluorescente frío"),
+                GameplayAudio.Shared?.fluorescentHum, .42f, 6f);
             vhs = IntroductionVhs.Create(workshopRoom?.Find("Banco de trabajo y vídeo"));
             workshopTutorial = IntroductionWorkshop.Setup(workshopRoom, arrival.Walker, tutorialSettings,
                 tutorialModels, tutorialPreviewMaterial);
             dashboard = IntroductionDashboard.Create(truck.transform);
+            rain = new IntroductionRain(transform, truck.transform, rainClips);
             if (guardWaypoint != null)
             {
                 guard = new IntroductionGuard(guardWaypoint);
@@ -221,7 +237,9 @@ namespace EcoElectry.Unity.Levels
         {
             if (opening != null) opening.stopped -= OpeningStopped;
             if (arrivalSequence != null) arrivalSequence.stopped -= ArrivalStopped;
+            if (truck != null) truck.Impacted -= PlayVehicleImpact;
             guilleCall?.Dispose();
+            rain?.Dispose();
             dashboard?.Dispose();
             vhs?.Dispose();
         }
@@ -279,15 +297,19 @@ namespace EcoElectry.Unity.Levels
             }
 
             bool walking = phase == Phase.Walking;
+            Transform rainAnchor = walking && walkingView != null ? walkingView.transform : truck.transform;
+            bool insideCabin = !walking && cabinCamera.isActiveAndEnabled;
+            rain?.Tick(rainAnchor, sky.DrivingProgress, insideCabin, walking);
             if ((IsDriving || phase == Phase.Arrival || walking) && guard?.Started != true)
-                guilleCall.Tick(IsDriving ? sky.DrivingProgress : 0f, (IsDriving && !truck.ImageMenuOpen) || walking,
+                guilleCall.Tick(sky.RemainingRoadDistance, (IsDriving && !truck.ImageMenuOpen) || phase == Phase.Arrival || walking,
+                    phase == Phase.Arrival || walking,
                     walking || (phase == Phase.Arrival && settled), walking);
             if (walking)
             {
                 Vector3 position = arrival.Walker.position;
                 guard?.Tick(position, guilleCall);
                 if (guard?.Finished == true && maintenanceLock != null && maintenanceLock.enabled)
-                    OpenMaintenanceAccess();
+                    OpenMaintenanceAccess(playSound: true);
                 guilleCall.Waypoint.Update(walkingView, position, guardWaypoint, maintenanceWaypoint,
                     guard == null || guard.Finished);
                 vhs?.Tick(walkingView, walkingExplorer?.IsImageMenuOpen != true && (guard == null || guard.Finished));
@@ -298,10 +320,18 @@ namespace EcoElectry.Unity.Levels
             if (motor.enabled)
             {
                 float speed = truck.Speed;
-                float movingVolume = Mathf.Lerp(0.07f, 0.28f, Mathf.InverseLerp(0f, 25f, speed));
+                float movingVolume = Mathf.Lerp(0.065f, 0.20f, Mathf.InverseLerp(0f, 28f, speed));
+                if (guilleCall.IsSpeaking) movingVolume *= .65f;
                 motor.volume = Mathf.MoveTowards(motor.volume, movingVolume, Time.deltaTime * 0.5f);
-                motor.pitch = Mathf.Lerp(0.60f, 1.5f, Mathf.InverseLerp(0f, 28f, speed));
+                motor.pitch = Mathf.Lerp(0.87f, 1.06f, Mathf.InverseLerp(0f, 30f, speed));
             }
+        }
+
+        private void PlayVehicleImpact(float speed)
+        {
+            if (!IsDriving || !impactAudio.enabled) return;
+            impactAudio.pitch = Mathf.Lerp(.96f, 1.04f, Mathf.InverseLerp(2f, 14f, speed));
+            impactAudio.PlayOneShot(vehicleImpact, Mathf.Lerp(.10f, .40f, Mathf.InverseLerp(2f, 14f, speed)));
         }
 
         private void ShowWorkshopGuide()
@@ -349,8 +379,10 @@ namespace EcoElectry.Unity.Levels
             maintenanceLock.size = new Vector3(1.5f, 2.32f, 0.18f);
         }
 
-        private void OpenMaintenanceAccess()
+        private void OpenMaintenanceAccess(bool playSound = false)
         {
+            if (playSound && maintenanceLock != null && maintenanceLock.enabled && maintenanceHinge != null)
+                GameplayAudio.PlayDoor(maintenanceHinge);
             if (maintenanceLock != null) maintenanceLock.enabled = false;
             if (maintenanceHinge != null) maintenanceHinge.localRotation = maintenanceOpenRotation;
         }

@@ -19,7 +19,7 @@ Construye familiaridad y calma en el colegio rural. Deja que un acontecimiento i
 1. Inspecciona la escena, su entrada, componentes y recursos visuales y sonoros. Resuelve las diferencias entre documentación histórica y flujo actual con evidencia del proyecto.
 2. Si el usuario marca partes de una captura, trata esas marcas como correcciones concretas. Identifica el patrón visual que está rechazando y reemplázalo en composición, jerarquía y comportamiento. Cambiar color, fuente o radio conservando el mismo componente no resuelve esa corrección.
 3. Antes de programar, elige qué mira primero el jugador, qué acciones tienen prioridad y qué medio pertenece a cada superficie. Un plano, una orden de trabajo, un instrumento y un subtítulo tienen lógicas visuales diferentes. Comparte tipografía, materiales o ritmo cuando ayuden a dar continuidad.
-4. Crea o reutiliza recursos originales e implementa con el sistema que utiliza esa superficie de Unity. Añade estados interactivos, movimiento y sonido según la función.
+4. Busca primero componentes, prefabs, materiales, fuentes, efectos y sonidos que ya se usen en otras escenas o estén disponibles en el proyecto. Reutiliza y adapta sus variantes con el sistema que ya usa esa superficie de Unity. Si falta un recurso imprescindible, explica qué falta y pide autorización antes de generarlo.
 5. Compara el antes y el después en Game View. Corrige cualquier ejemplo marcado que todavía se reconozca por su silueta o estructura. Comprueba escala, entrada, accesibilidad y rendimiento. Compilar es solo un paso de la revisión.
 
 El contexto y las referencias sirven para futuras solicitudes de diseño. Una actualización de este protocolo no autoriza rediseñar interfaces existentes.

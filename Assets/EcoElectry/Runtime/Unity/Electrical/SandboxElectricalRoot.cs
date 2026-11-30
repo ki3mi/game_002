@@ -141,6 +141,7 @@ namespace EcoElectry.Unity.Electrical
         public bool ConfirmRoute()
         {
             if (!Session.ConfirmRoute()) return false;
+            GameplayAudio.Play(transform, GameplayAudio.Shared?.cableConnect, .70f);
             FinishIntervention();
             return true;
         }
@@ -154,7 +155,10 @@ namespace EcoElectry.Unity.Electrical
         public void Place(Equipment equipment)
         {
             CancelPlacement();
+            bool wasInstalled = Session.Circuit.Installed(equipment);
             Session.Place(equipment);
+            if (!wasInstalled && Session.Circuit.Installed(equipment))
+                GameplayAudio.Play(transform, GameplayAudio.Shared?.partInstall, .66f);
             RefreshWorld();
         }
 
@@ -164,6 +168,7 @@ namespace EcoElectry.Unity.Electrical
             FinishIntervention();
             playbackStart = Time.unscaledTime;
             SandboxReport report = Session.Test();
+            if (report.Passed) GameplayAudio.Play(transform, GameplayAudio.Shared?.panelVerify, .46f);
             RefreshWorld();
             return report;
         }

@@ -210,6 +210,7 @@ namespace EcoElectry.Unity.Survival
             else if (aimedFlashlight)
             {
                 equipped = true;
+                GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
                 workshopFlashlight.SetActive(false);
                 aimedFlashlight = false;
                 session.TryCollect(new BatteryCell("level00/linterna/repuesto", 1.0));
@@ -241,6 +242,7 @@ namespace EcoElectry.Unity.Survival
         private bool Collect(BatteryPickup battery)
         {
             if (!battery.TryCollect(session)) return false;
+            GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
             Notify("Batería guardada como repuesto.");
             return true;
         }
@@ -319,6 +321,7 @@ namespace EcoElectry.Unity.Survival
             if (preview.IsMovingCell || !CanConfirmTutorialMount(session.Inspection) || !session.ConfirmInspection()) return;
             if (tutorialMode) tutorialMounted = true;
             CloseInspection();
+            GameplayAudio.Play(transform, GameplayAudio.Shared?.partInstall, .64f);
             Notify("Montaje de la linterna guardado.");
         }
 

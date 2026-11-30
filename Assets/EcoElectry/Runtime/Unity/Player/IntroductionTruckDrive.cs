@@ -35,6 +35,7 @@ namespace EcoElectry.Unity.Player
         private bool cinematic;
         private float cinematicSpeed;
         private float wheelTravel;
+        private float nextImpactAt;
         private Vector3[] cinematicWheelPositions;
         private Quaternion[] cinematicWheelRotations;
         internal bool ImageMenuOpen { get; set; }
@@ -42,6 +43,7 @@ namespace EcoElectry.Unity.Player
 
         public float Speed => cinematic ? cinematicSpeed : body != null ? body.linearVelocity.magnitude : 0f;
         public bool HasGroundContact { get; private set; }
+        internal event Action<float> Impacted;
 
         private void Awake()
         {
@@ -68,6 +70,21 @@ namespace EcoElectry.Unity.Player
                 if (wheel.collider != null) wheel.collider.motorTorque = 0f;
         }
         private void OnDestroy() => drive?.Dispose();
+
+        private void OnCollisionEnter(Collision collision)
+        {
+            if (parked || cinematic || Time.time < nextImpactAt || Impacted == null) return;
+            float speed = 0f;
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                Vector3 normal = collision.GetContact(i).normal;
+                if (Mathf.Abs(normal.y) < .5f)
+                    speed = Mathf.Max(speed, Mathf.Abs(Vector3.Dot(collision.relativeVelocity, normal)));
+            }
+            if (speed < 2f) return;
+            nextImpactAt = Time.time + .7f;
+            Impacted.Invoke(speed);
+        }
 
         private void FixedUpdate()
         {

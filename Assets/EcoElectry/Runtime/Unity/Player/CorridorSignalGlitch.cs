@@ -20,6 +20,8 @@ namespace EcoElectry.Unity.Player
 
         private static readonly int Signal = Shader.PropertyToID("_Signal");
         private static readonly int Grain = Shader.PropertyToID("_GrainInterference");
+        private static readonly int Scare = Shader.PropertyToID("_ScareInterference");
+        private static readonly int Specks = Shader.PropertyToID("_DarkSpecks");
         private Camera targetCamera;
         private UniversalAdditionalCameraData cameraData;
         private Material material;
@@ -31,6 +33,8 @@ namespace EcoElectry.Unity.Player
         private float direction;
 
         internal float GrainInterference { get; set; }
+        internal float ScareInterference { get; set; }
+        internal float DarkSpecks { get; set; }
 
         private void OnEnable()
         {
@@ -64,10 +68,13 @@ namespace EcoElectry.Unity.Player
             float now = Time.time;
             Vector3 glitch = GlitchAt(now);
             float dimming = flickerDepth * flicker.Sample(now);
-            if (glitch.y == 0f && dimming == 0f && GrainInterference == 0f) return;
+            if (glitch.y == 0f && dimming == 0f && GrainInterference == 0f && ScareInterference == 0f) return;
 
+            if (ScareInterference > 0f) dimming *= .25f;
             material.SetVector(Signal, new Vector4(glitch.x, glitch.y, glitch.z, dimming));
-            material.SetFloat(Grain, GrainInterference);
+            material.SetFloat(Grain, ScareInterference > 0f ? Mathf.Min(GrainInterference, .22f) : GrainInterference);
+            material.SetFloat(Scare, ScareInterference);
+            material.SetFloat(Specks, DarkSpecks);
             cameraData.scriptableRenderer.EnqueuePass(pass);
         }
 

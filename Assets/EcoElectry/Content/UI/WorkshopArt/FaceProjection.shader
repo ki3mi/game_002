@@ -34,7 +34,8 @@ Shader "EcoElectry/Rostro de señal"
             {
                 half3 photo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
                 half tone = dot(photo, half3(.2126,.7152,.0722));
-                half3 wax = pow(saturate(tone), .82) * half3(1,.91,.84) * _Exposure;
+                half highlight = smoothstep(.42, .95, tone);
+                half3 wax = (pow(saturate(tone), .82) * half3(1,.91,.84) + .13 * highlight) * _Exposure;
                 return half4(lerp(_EdgeColor.rgb, wax, i.weight), 1);
             }
             ENDHLSL

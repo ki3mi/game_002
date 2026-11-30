@@ -44,7 +44,7 @@ Shader "EcoElectry/Interferencia de menu"
                 float vignette = saturate(length((i.uv - .5) * float2(.76, 1.10)));
                 float3 color = grit * float3(.20, .087, .069);
                 color += (.13 * tears + .072 * sync) * float3(1, .11, .064);
-                float alpha = (.30 + .07 * scan + .12 * sync + .08 * tears + .21 * vignette) * _Strength;
+                float alpha = (.34 + .07 * scan + .12 * sync + .08 * tears + .21 * vignette) * _Strength;
                 return float4(color, saturate(alpha));
             }
             ENDCG

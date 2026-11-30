@@ -62,8 +62,8 @@ namespace EcoElectry.Unity.Levels
             new(120f, 0.13f, 0f,    0f,    0.07f,  0.07f, 1.38f, new(17, 23, 35, 255), new(8, 11, 17, 255))
         };
 
-        private static readonly Lighting DarkestNight = new(120f, 0.018f, 0f, 0f, 0.04f, 0.035f, 1.30f,
-            new(9, 13, 21, 255), new(4, 6, 9, 255));
+        private static readonly Lighting DarkestNight = new(120f, 0.031f, 0f, 0f, 0.05f, 0.046f, 1.34f,
+            new(12, 17, 26, 255), new(6, 8, 13, 255));
 
         [SerializeField] private Shader blendShader;
         [SerializeField] private Shader distanceFogShader;
@@ -95,6 +95,9 @@ namespace EcoElectry.Unity.Levels
             ? Mathf.InverseLerp(startDistance, route[^1].distance, furthestDistance)
             : 0f;
         public float TimeOfDayHours => 16f + DrivingProgress * 2f;
+        internal float RemainingRoadDistance => route != null && route.Length > 0
+            ? Mathf.Max(0f, route[^1].distance - furthestDistance)
+            : float.PositiveInfinity;
         public float NightProgress => Mathf.Clamp01(nightElapsed / Mathf.Max(1f, nightDuration));
 
         public static Quaternion InitialMoonRotation => Quaternion.Euler(11f, 205f, 0f);

@@ -41,6 +41,9 @@ namespace EcoElectry.Unity.Player
         private float fallSpeed;
         private float pitch;
         private float phase;
+        private float stepDistance;
+        private AudioSource footsteps;
+        private AudioSource schoolAmbience;
         private float bobWeight;
         private bool sprintLatched;
         internal bool IsImageMenuOpen => brightness?.IsOpen == true;
@@ -51,6 +54,7 @@ namespace EcoElectry.Unity.Player
             fallSpeed = 0f;
             pitch = 0f;
             phase = 0f;
+            stepDistance = 0f;
             bobWeight = 0f;
             sprintLatched = false;
             ApplyView();
@@ -69,6 +73,7 @@ namespace EcoElectry.Unity.Player
                 return;
             }
 
+            footsteps = GameplayAudio.AddSource(gameObject, 6f);
             sprint = controls.FindAction("Player/Sprint")?.Clone();
             toggleLight = new InputAction("Flashlight", InputActionType.Button, flashlightBinding);
             brightness = new CorridorBrightness(view, flashlight, brightnessPreferenceKey, grainPreferenceKey);
@@ -81,6 +86,9 @@ namespace EcoElectry.Unity.Player
         private void OnEnable()
         {
             move?.Enable();
+            if (schoolAmbience != null) schoolAmbience.Play();
+            else if (gameObject.scene.name is "Level01" or "Level02")
+                schoolAmbience = GameplayAudio.Loop(transform, GameplayAudio.Shared?.schoolHall, .15f);
             look?.Enable();
             sprint?.Enable();
             toggleLight?.Enable();
@@ -95,6 +103,9 @@ namespace EcoElectry.Unity.Player
             sprint?.Disable();
             toggleLight?.Disable();
             brightness?.Close();
+            if (footsteps != null) footsteps.Stop();
+            if (schoolAmbience != null) schoolAmbience.Stop();
+            stepDistance = 0f;
             if (flashlightFlicker != null && flashlight != null) flashlight.intensity = flashlightIntensity;
             velocity = Vector3.zero;
             fallSpeed = 0f;
@@ -193,8 +204,33 @@ namespace EcoElectry.Unity.Player
             actual.y = 0f;
             float distance = (contacts & CollisionFlags.Below) != 0 ? actual.magnitude : 0f;
             phase = Mathf.Repeat(phase + distance * Mathf.PI / stepLength, Mathf.PI * 2f);
+            UpdateFootsteps(distance, sprinting);
             float speedWeight = Mathf.Clamp01(distance / (dt * speed));
             bobWeight = Mathf.Lerp(bobWeight, speedWeight, 1f - Mathf.Exp(-14f * dt));
+        }
+
+        private void UpdateFootsteps(float distance, bool sprinting)
+        {
+            if (distance <= 0f) return;
+            stepDistance += distance;
+            float stride = stepLength * (sprinting ? 1.22f : 1f);
+            if (stepDistance < stride) return;
+            stepDistance %= stride;
+
+            var audio = GameplayAudio.Shared;
+            if (audio == null) return;
+            Bounds capsule = body.bounds;
+            Vector3 feet = new(capsule.center.x, capsule.min.y + .16f, capsule.center.z);
+            bool grass = Physics.Raycast(feet, Vector3.down, out RaycastHit ground, .4f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) &&
+                (ground.collider is TerrainCollider ||
+                    ground.collider.name.Contains("césped", System.StringComparison.OrdinalIgnoreCase) ||
+                    ground.collider.name.Contains("grass", System.StringComparison.OrdinalIgnoreCase));
+
+            AudioClip clip = grass ? audio.grassStep : audio.concreteStep;
+            if (clip == null || footsteps == null) return;
+            footsteps.pitch = Random.Range(.94f, 1.07f);
+            footsteps.PlayOneShot(clip, (grass ? .31f : .46f) * (sprinting ? 1.22f : 1f));
         }
 
         private void LateUpdate()

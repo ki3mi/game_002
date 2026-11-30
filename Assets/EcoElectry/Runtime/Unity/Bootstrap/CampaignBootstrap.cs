@@ -18,7 +18,6 @@ namespace EcoElectry.Unity.Bootstrap
         [SerializeField] private Camera workshopCamera;
         [SerializeField] private Light benchLamp;
         [SerializeField] private GameObject windowShadow;
-        [SerializeField] private AudioClip workshopAmbience;
 
         internal const string Scenes = "Assets/EcoElectry/Content/Scenes/";
         internal const string StartupScene = Scenes + "Startup.unity";
@@ -30,7 +29,6 @@ namespace EcoElectry.Unity.Bootstrap
         private EventSystem events;
         private Button firstButton;
         private AudioSource feedback;
-        private AudioSource room;
         private AudioClip click;
         private Texture2D shadeTexture;
         private Page current;
@@ -66,21 +64,13 @@ namespace EcoElectry.Unity.Bootstrap
             feedback = gameObject.AddComponent<AudioSource>();
             feedback.playOnAwake = false;
             click = CreateClick();
-            if (workshopAmbience != null)
-            {
-                room = gameObject.AddComponent<AudioSource>();
-                room.clip = workshopAmbience;
-                room.volume = .11f;
-                room.loop = true;
-                room.Play();
-            }
             Show(Page.Home);
             var fade = Fill(canvas, "Fundido de carga");
             Tint(fade, new Color32(18, 22, 19, 255));
             curtain = fade.gameObject.AddComponent<CanvasGroup>();
             curtain.alpha = 0;
             curtain.blocksRaycasts = false;
-            broadcast = new WorkshopBroadcast(transform, canvas, windowShadow, benchLamp, room);
+            broadcast = new WorkshopBroadcast(transform, canvas, windowShadow, benchLamp);
             broadcast.SetPage(page);
         }
 

@@ -156,8 +156,6 @@ namespace EcoElectry.Editor.Levels
             controller.FindProperty("workshopCamera").objectReferenceValue = camera;
             controller.FindProperty("benchLamp").objectReferenceValue = key;
             controller.FindProperty("windowShadow").objectReferenceValue = shadow.gameObject;
-            controller.FindProperty("workshopAmbience").objectReferenceValue =
-                AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/EcoElectry/Content/Audio/Level00/BosqueNocturno.wav");
             controller.ApplyModifiedProperties();
             BuildExterior(window, camera);
             DressWorkshop(set);

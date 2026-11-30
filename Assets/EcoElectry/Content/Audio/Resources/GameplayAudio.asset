@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8ec39c7f09c8427db0efb2c81107b4cc, type: 3}
+  m_Name: GameplayAudio
+  m_EditorClassIdentifier:
+  fluorescentHum: {fileID: 8300000, guid: 36f5e6230ba56cb4fa1505851b306820, type: 3}
+  schoolHall: {fileID: 8300000, guid: 47256721b7fa51c49a277d3ab3be1a8c, type: 3}
+  door: {fileID: 8300000, guid: 6d61a9e4f15128c4abaf52e2bb64475d, type: 3}
+  cableConnect: {fileID: 8300000, guid: bf00b121373aec043a98954744d197e6, type: 3}
+  panelVerify: {fileID: 8300000, guid: a65769c66c335c040a6353244e783758, type: 3}
+  partInstall: {fileID: 8300000, guid: e04076d8f05437e46bf3b6366832487f, type: 3}
+  partPickup: {fileID: 8300000, guid: 946706147278e4a448d3d3408e04fe59, type: 3}
+  concreteStep: {fileID: 8300000, guid: 90b16c16cf3c3bd4f8ef4bcf973ac96f, type: 3}
+  grassStep: {fileID: 8300000, guid: def17523ad746e347a179a95661c0267, type: 3}
+  vhsInsert: {fileID: 8300000, guid: ee19b6d6a111eff4abec28e0836a91a1, type: 3}

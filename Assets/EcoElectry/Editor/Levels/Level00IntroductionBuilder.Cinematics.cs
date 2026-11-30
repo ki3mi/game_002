@@ -20,6 +20,7 @@ namespace EcoElectry.Editor.Levels
     {
         private const string TimelineFolder = "Assets/EcoElectry/Content/Timeline/Level00";
         private const string SoundFolder = "Assets/EcoElectry/Content/Audio/Level00";
+        private const string VehicleSoundFolder = "Assets/EcoElectry/AudioTracks";
         private const string CallFolder = SoundFolder + "/SoundTracks";
         private const string CinematicsName = "Cinemáticas";
         private const string OpeningViewName = "Seguimiento de la camioneta";
@@ -107,8 +108,8 @@ namespace EcoElectry.Editor.Levels
                 TuneIntroductionSpot(wash, new Color32(215, 222, 237, 255), 145f, 15f, 68f, 104f, false, 0);
             }
 
-            AudioSource motor = CreateLoop(root, "Motor eléctrico", "MotorElectrico", 0.20f);
-            AudioSource forest = CreateLoop(root, "Ambiente del bosque", "BosqueNocturno", 0.085f);
+            AudioSource motor = CreateLoop(root, "Motor de la camioneta", VehicleSoundFolder + "/sfx_truck_engine_loop.wav", .16f);
+            AudioSource forest = CreateLoop(root, "Ambiente del bosque", VehicleSoundFolder + "/amb_forest_night.wav", .42f);
             var setup = new SerializedObject(sequence);
             setup.FindProperty("truck").objectReferenceValue = truck;
             setup.FindProperty("sky").objectReferenceValue = sky;
@@ -119,6 +120,8 @@ namespace EcoElectry.Editor.Levels
             setup.FindProperty("arrivalView").objectReferenceValue = arrivalView;
             setup.FindProperty("cockpit").objectReferenceValue = cockpit.gameObject;
             setup.FindProperty("motor").objectReferenceValue = motor;
+            setup.FindProperty("vehicleImpact").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<AudioClip>(VehicleSoundFolder + "/sfx_barrier_scrape.wav");
             setup.FindProperty("forest").objectReferenceValue = forest;
             setup.FindProperty("guardWaypoint").objectReferenceValue = guard;
             setup.FindProperty("maintenanceWaypoint").objectReferenceValue = RequiredChild(workshop, "Acceso/Placa de sala");
@@ -130,6 +133,7 @@ namespace EcoElectry.Editor.Levels
                 "Assets/EcoElectry/Content/Models/HorrorCorridor/Iron.mat");
             ConfigureDrivingCall(setup.FindProperty("guilleCallClips"));
             setup.ApplyModifiedPropertiesWithoutUndo();
+            ConfigureRainAudio(sequence);
 
             var arrivalSetup = new SerializedObject(arrival);
             arrivalSetup.FindProperty("cinematics").objectReferenceValue = sequence;
@@ -137,6 +141,26 @@ namespace EcoElectry.Editor.Levels
             arrivalSetup.ApplyModifiedPropertiesWithoutUndo();
             openingView.gameObject.SetActive(false);
             arrivalView.gameObject.SetActive(false);
+        }
+
+        internal static void ConfigureRainAudio(IntroductionCinematics sequence)
+        {
+            string[] names =
+            {
+                "amb_rain_light_01", "amb_rain_light_02", "amb_rain_medium_01",
+                "amb_rain_medium_02", "amb_rain_heavy"
+            };
+            var settings = new SerializedObject(sequence);
+            var clips = settings.FindProperty("rainClips");
+            clips.arraySize = names.Length;
+            for (int i = 0; i < names.Length; i++)
+            {
+                string path = $"{VehicleSoundFolder}/{names[i]}.wav";
+                AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+                if (clip == null) throw new InvalidOperationException("Falta el audio " + path);
+                clips.GetArrayElementAtIndex(i).objectReferenceValue = clip;
+            }
+            settings.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static void ConfigureDrivingCall(SerializedProperty clips)
@@ -199,11 +223,11 @@ namespace EcoElectry.Editor.Levels
             return view;
         }
 
-        private static AudioSource CreateLoop(Transform parent, string name, string assetName, float volume)
+        private static AudioSource CreateLoop(Transform parent, string name, string path, float volume)
         {
             var source = Group(parent.gameObject.scene, parent, name).gameObject.AddComponent<AudioSource>();
-            source.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(SoundFolder + "/" + assetName + ".wav");
-            if (source.clip == null) throw new InvalidOperationException("Falta el audio " + assetName);
+            source.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+            if (source.clip == null) throw new InvalidOperationException("Falta el audio " + path);
             source.loop = true;
             source.playOnAwake = false;
             source.volume = volume;

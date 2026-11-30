@@ -22,7 +22,7 @@ namespace EcoElectry.Editor.Levels
         private const string WalkingCameraName = "Vista a pie";
         private const string ArrivalZoneName = "Zona de llegada al colegio";
         private const string DriverExitName = "Salida por la puerta del conductor";
-        private const float VehicleStartZ = 505.5f;
+        private const float VehicleStartZ = 1300f;
         private const float RightLaneOffset = 1.4f;
 
         [MenuItem("Tools/EcoElectry/Nivel 00/Actualizar conducción nocturna")]

@@ -11,10 +11,12 @@ namespace EcoElectry.Editor.Levels
     {
         private const string ScenePath = "Assets/EcoElectry/Content/Scenes/HorrorCorridorPrototype.unity";
         private const string InputPath = "Assets/ResourcePack/InputSystem_Actions.inputactions";
-        private const string MusicPath = "Assets/Music/music_corridor.mp3";
+        private const string MusicPath = "Assets/EcoElectry/AudioTracks/music_corridor.mp3";
         private const string IntroductionPath = "Assets/EcoElectry/Content/Scenes/Level00-Introduction.unity";
         private const string AnomalyPath = "Assets/EcoElectry/Content/Prefabs/Anomalias/Anomalia01_Filamentos.prefab";
         private const string StingPath = "Assets/EcoElectry/Content/Audio/HorrorPrologueSting.wav";
+        private const string BreakPath = "Assets/EcoElectry/Content/Audio/CorridorFluorescentBreak.wav";
+        private const string MaterialFolder = "Assets/EcoElectry/Content/Models/HorrorCorridor/";
 
         [MenuItem("Tools/EcoElectry/Prototipos/Abrir pasillos de noche")]
         public static void OpenOrCreate()
@@ -33,22 +35,62 @@ namespace EcoElectry.Editor.Levels
         private static void BuildScene()
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            HorrorCorridorEnvironment.Build();
+            Transform housing = HorrorCorridorEnvironment.Build();
             Camera camera = CreateExplorer();
             HorrorCorridorImage.Build(camera);
             AddMusic(camera);
-            AddPrologue(camera);
+            AddPrologue(camera, housing);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new InvalidOperationException("No se pudo guardar el prototipo de pasillos.");
         }
 
-        private static void AddPrologue(Camera camera)
+        private static void AddPrologue(Camera camera, Transform housing)
         {
-            var prologue = new SerializedObject(camera.transform.parent.gameObject.AddComponent<HorrorPrologue>());
+            var controller = camera.transform.parent.gameObject.AddComponent<HorrorPrologue>();
+            var prologue = new SerializedObject(controller);
             prologue.FindProperty("view").objectReferenceValue = camera;
             prologue.FindProperty("anomalyPrefab").objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameObject>(AnomalyPath);
             prologue.FindProperty("sting").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(StingPath);
+            prologue.FindProperty("revealCue").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(
+                "Assets/EcoElectry/Content/Audio/HorrorPrologueReveal.wav");
             prologue.FindProperty("introductionScene").stringValue = IntroductionPath;
+            prologue.ApplyModifiedPropertiesWithoutUndo();
+            InstallExitFluorescent(controller, housing);
+        }
+
+        internal static void InstallExitFluorescent(HorrorPrologue controller, Transform template)
+        {
+            var housing = UnityEngine.Object.Instantiate(template, template.parent);
+            housing.name = "Fluorescente averiado del techo";
+            housing.localPosition = new Vector3(0f, 3.01f, 12.98f);
+            var tubeMaterial = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "FluorescentCeilingGlow.mat");
+            foreach (Renderer part in housing.GetComponentsInChildren<Renderer>())
+                if (part.name == "Tubo") part.sharedMaterial = tubeMaterial;
+
+            var bulb = new GameObject("Luz del fluorescente");
+            bulb.transform.SetParent(housing, false);
+            bulb.transform.localPosition = new Vector3(0f, -.08f, 0f);
+            bulb.transform.localRotation = Quaternion.LookRotation(new Vector3(0f, -1f, -.20f), Vector3.forward);
+            Light light = bulb.AddComponent<Light>();
+            light.type = LightType.Spot;
+            light.color = new Color(.77f, .87f, .70f);
+            light.intensity = 2.05f;
+            light.range = 5.6f;
+            light.spotAngle = 114f;
+            light.innerSpotAngle = 70f;
+            var audio = bulb.AddComponent<AudioSource>();
+            audio.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(BreakPath);
+            audio.playOnAwake = false;
+            audio.spatialBlend = 1f;
+            audio.minDistance = 1.8f;
+            audio.maxDistance = 9f;
+            audio.rolloffMode = AudioRolloffMode.Linear;
+
+            var prologue = new SerializedObject(controller);
+            prologue.FindProperty("exitLight").objectReferenceValue = light;
+            prologue.FindProperty("fluorescentTube").objectReferenceValue = tubeMaterial;
+            prologue.FindProperty("unlitTube").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "Ceiling.mat");
             prologue.ApplyModifiedPropertiesWithoutUndo();
         }
 

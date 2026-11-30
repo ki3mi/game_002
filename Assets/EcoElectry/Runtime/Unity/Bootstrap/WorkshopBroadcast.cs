@@ -8,7 +8,7 @@ namespace EcoElectry.Unity.Bootstrap
         private readonly RawImage interference;
         private readonly Material signal;
         private readonly AudioSource music;
-        private readonly AudioSource room;
+        private readonly AudioSource musicIntro;
         private readonly Light lamp;
         private readonly Color originalLampColor;
         private readonly (Light Source, float Intensity)[] lights;
@@ -20,6 +20,7 @@ namespace EcoElectry.Unity.Bootstrap
         private int lastFigure = -1;
         private int lastPosition = -1;
         private Vector3 figureOrigin;
+        private Quaternion figureFacing;
         private static readonly Vector3[] Positions =
         {
             new(2.10f, .01f, 3.15f),
@@ -31,22 +32,30 @@ namespace EcoElectry.Unity.Bootstrap
         private Color[] colors;
         private bool distorted;
         private const float MusicVolume = .42f;
+        private const float ApparitionChance = .5f;
 
-        internal WorkshopBroadcast(Transform owner, RectTransform canvas, GameObject oldShadow, Light lamp, AudioSource room)
+        internal WorkshopBroadcast(Transform owner, RectTransform canvas, GameObject oldShadow, Light lamp)
         {
-            this.room = room;
             this.lamp = lamp;
             originalAmbient = RenderSettings.ambientLight;
             if (lamp != null) originalLampColor = lamp.color;
             var clip = Resources.Load<AudioClip>("WorkshopUi/ElevatorBossaNova");
             if (clip != null)
             {
-                music = owner.gameObject.AddComponent<AudioSource>();
-                music.clip = clip;
-                music.loop = true;
-                music.playOnAwake = false;
-                music.volume = MusicVolume * Mathf.Clamp01(GamePreferences.Read(GamePreferences.Music, 1f));
-                music.Play();
+                float volume = MusicVolume * Mathf.Clamp01(GamePreferences.Read(GamePreferences.Music, 1f));
+                music = CreateMusicSource(owner, clip, volume, true);
+                var intro = Resources.Load<AudioClip>("WorkshopUi/ElevatorBossaNovaIntro");
+                if (intro != null)
+                {
+                    musicIntro = CreateMusicSource(owner, intro, volume, false);
+                    double start = AudioSettings.dspTime + .10;
+                    musicIntro.PlayScheduled(start);
+                    music.PlayScheduled(start + (double)intro.samples / intro.frequency);
+                }
+                else
+                {
+                    music.Play();
+                }
             }
 
             var shader = Resources.Load<Shader>("WorkshopUi/Interferencia");
@@ -74,6 +83,16 @@ namespace EcoElectry.Unity.Bootstrap
             for (int i = 0; i < lights.Length; i++) lights[i] = (found[i], found[i].intensity);
         }
 
+        private static AudioSource CreateMusicSource(Transform owner, AudioClip clip, float volume, bool loop)
+        {
+            var source = owner.gameObject.AddComponent<AudioSource>();
+            source.clip = clip;
+            source.loop = loop;
+            source.playOnAwake = false;
+            source.volume = volume;
+            return source;
+        }
+
         internal void SetPage(RectTransform page)
         {
             Apply(false, 0, false);
@@ -96,8 +115,8 @@ namespace EcoElectry.Unity.Bootstrap
                     if (active) interference.transform.SetAsLastSibling();
                 }
                 foreach (var light in lights)
-                    light.Source.intensity = light.Intensity * (active ? (light.Source == lamp ? .62f : .31f) : 1f);
-                RenderSettings.ambientLight = active ? new Color(.14f, .075f, .062f) : originalAmbient;
+                    light.Source.intensity = light.Intensity * (active ? (light.Source == lamp ? .59f : .27f) : 1f);
+                RenderSettings.ambientLight = active ? new Color(.115f, .060f, .050f) : originalAmbient;
                 if (lamp != null) lamp.color = active ? new Color(1f, .64f, .47f) : originalLampColor;
                 if (music != null) music.pitch = active ? .76f : 1f;
                 if (graphics != null)
@@ -107,16 +126,25 @@ namespace EcoElectry.Unity.Bootstrap
             }
 
             if (music != null)
-                music.volume = MusicVolume * Mathf.Clamp01(GamePreferences.Read(GamePreferences.Music, 1f)) * (active ? .43f : 1f);
-            if (room != null)
-                room.volume = active ? .0275f : .11f;
+            {
+                float volume = MusicVolume * Mathf.Clamp01(GamePreferences.Read(GamePreferences.Music, 1f)) * (active ? .43f : 1f);
+                music.volume = volume;
+                if (musicIntro != null) musicIntro.volume = volume;
+            }
 
             bool showFigure = active && glimpse;
             if (figure != null)
             {
                 if (figure.gameObject.activeSelf != showFigure) figure.gameObject.SetActive(showFigure);
-                if (showFigure && !reduced)
-                    figure.localPosition = figureOrigin + Vector3.right * (.033f * Mathf.Sin(time * 13f));
+                if (showFigure)
+                {
+                    // Hold each pose briefly to give the shudder a dropped-frame cadence.
+                    float poseTime = reduced ? 0f : Mathf.Floor(time * 18f) / 18f;
+                    float sideways = Mathf.Sin(poseTime * 42f);
+                    float vertical = Mathf.Sin(poseTime * 67f);
+                    figure.localPosition = figureOrigin + new Vector3(.078f * sideways, .022f * vertical, 0f);
+                    figure.localRotation = figureFacing * Quaternion.Euler(2f * vertical, 4f * vertical, -6f * sideways);
+                }
             }
 
             for (int i = 0; i < crowns.Length; i++)
@@ -129,7 +157,8 @@ namespace EcoElectry.Unity.Bootstrap
 
         private void ChooseApparition()
         {
-            if (figures.Length == 0) return;
+            figure = null;
+            if (figures.Length == 0 || Random.value >= ApparitionChance) return;
             lastFigure = (lastFigure + 1) % figures.Length;
             lastPosition = lastPosition < 0 ? Random.Range(0, Positions.Length) :
                 (lastPosition + Random.Range(1, Positions.Length)) % Positions.Length;
@@ -141,6 +170,7 @@ namespace EcoElectry.Unity.Bootstrap
                 Vector3 away = Vector3.ProjectOnPlane(figure.position - camera.transform.position, Vector3.up);
                 figure.rotation = Quaternion.LookRotation(away);
             }
+            figureFacing = figure.localRotation;
         }
 
         private static Transform[] ChildrenOf(Transform group)
@@ -153,7 +183,7 @@ namespace EcoElectry.Unity.Bootstrap
         private static Color InterferenceColor(Graphic graphic, Color original)
         {
             Color accent = graphic is TMPro.TMP_Text
-                ? new Color(.97f, .64f, .55f)
+                ? new Color(.99f, .73f, .65f)
                 : new Color(.41f, .067f, .054f);
             accent.a = original.a;
             return accent;

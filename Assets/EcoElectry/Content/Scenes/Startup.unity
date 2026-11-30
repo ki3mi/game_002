@@ -167,7 +167,6 @@ MonoBehaviour:
   workshopCamera: {fileID: 1637109164}
   benchLamp: {fileID: 569332903}
   windowShadow: {fileID: 1918381877}
-  workshopAmbience: {fileID: 8300000, guid: 114884d842e442e4fb6cd7d9e4743a90, type: 3}
 --- !u!1 &1235135
 GameObject:
   m_ObjectHideFlags: 0
@@ -719,8 +718,8 @@ Transform:
   m_GameObject: {fileID: 23351586}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.72, y: 2.28, z: 1.98}
-  m_LocalScale: {x: 4.57, y: 2, z: 0.15}
+  m_LocalPosition: {x: -1.375, y: 2.28, z: 1.98}
+  m_LocalScale: {x: 5.83, y: 2, z: 0.15}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 2067094775}
@@ -2044,7 +2043,7 @@ Transform:
   m_GameObject: {fileID: 102988923}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalPosition: {x: -0.167, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -22289,7 +22288,7 @@ Transform:
   m_GameObject: {fileID: 1322568076}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 2.14, y: 2.91, z: 1.98}
+  m_LocalPosition: {x: 2.14, y: 2.998, z: 1.98}
   m_LocalScale: {x: 1.4, y: 0.78, z: 0.15}
   m_ConstrainProportionsScale: 0
   m_Children: []

@@ -14,6 +14,8 @@ Shader "Hidden/EcoElectry/CorridorSignal"
 
             float4 _Signal;
             float _GrainInterference;
+            float _ScareInterference;
+            float _DarkSpecks;
 
             float Noise(float2 cell)
             {
@@ -50,6 +52,24 @@ Shader "Hidden/EcoElectry/CorridorSignal"
                     half luminance = dot(max(color.rgb, 0.0), half3(0.2126, 0.7152, 0.0722));
                     half amplitude = 0.028 + sqrt(luminance) * 0.7;
                     color.rgb = max(0.0, color.rgb + _GrainInterference * amplitude * (0.68 * fine + 0.32 * rough));
+                }
+                if (_ScareInterference > 0.0)
+                {
+                    float frame = _ScareInterference < .2 ? 0.0 : noiseFrame;
+                    float2 tile = floor(input.positionCS.xy / float2(4.0, 2.0));
+                    float row = Noise(float2(tile.y, frame));
+                    float snow = Noise(tile + float2(frame * 7.13, frame * 2.57)) - .5;
+                    float scanline = step(.69, frac(uv.y * 230.0));
+                    half3 tint = lerp(half3(1.0, 1.0, 1.0), half3(1.0, .63, .66), _ScareInterference);
+                    color.rgb *= tint * (1.0 - _ScareInterference * (.05 + .075 * scanline));
+                    float fine = Noise(input.positionCS.xy + float2(frame * 2.37, frame * 9.17)) - .5;
+                    half luminance = dot(max(color.rgb, 0.0), half3(.2126, .7152, .0722));
+                    float textureGain = .031 + min(.09, sqrt(luminance) * .13);
+                    color.rgb = max(0.0, color.rgb + _ScareInterference *
+                        (textureGain * fine + .025 * snow + .012 * step(.93, row)) * half3(1.0, .80, .82));
+                    float specks = Noise(floor(input.positionCS.xy / 2.0) + float2(frame * 5.1, frame * 2.9));
+                    half3 speckColor = lerp(half3(.038, .003, .006), half3(.002, .001, .002), step(.965, specks));
+                    color.rgb = lerp(color.rgb, speckColor, _DarkSpecks * step(.90, specks));
                 }
                 color.rgb *= (1.0 - 0.09 * abs(strength) * echo) * (1.0 - _Signal.w);
                 return color;

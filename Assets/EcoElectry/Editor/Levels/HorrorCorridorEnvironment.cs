@@ -18,12 +18,12 @@ namespace EcoElectry.Editor.Levels
         private Transform shell, details, lighting;
         private Material plaster, paint, trim, metal, cork, paper, floor, ceiling, tube, signal;
 
-        public static void Build()
+        public static Transform Build()
         {
-            new HorrorCorridorEnvironment().BuildInterior();
+            return new HorrorCorridorEnvironment().BuildInterior();
         }
 
-        private void BuildInterior()
+        private Transform BuildInterior()
         {
             if (!AssetDatabase.IsValidFolder(Materials)) AssetDatabase.CreateFolder(Models, "HorrorCorridor");
             plaster = Surface("Plaster", new Color32(176, 172, 149, 255));
@@ -78,7 +78,7 @@ namespace EcoElectry.Editor.Levels
             Prefab("CarpetaEscolar", "CarpetaIndividual", new Vector3(-3.35f, 0, 8.55f), -80f);
             FurnishClassroom();
             CorridorDetails();
-            LightScene();
+            return LightScene();
         }
 
         private void Door(float x, float z, float yaw, float angle, string label)
@@ -202,7 +202,7 @@ namespace EcoElectry.Editor.Levels
                 GameObjectUtility.SetStaticEditorFlags(text.gameObject, flags & ~StaticEditorFlags.BatchingStatic);
         }
 
-        private void LightScene()
+        private Transform LightScene()
         {
             RenderSettings.skybox = null;
             RenderSettings.ambientMode = AmbientMode.Flat;
@@ -213,7 +213,7 @@ namespace EcoElectry.Editor.Levels
             RenderSettings.fogDensity = .032f;
             Fixture(new Vector3(0,2.93f,1.6f), true);
             Fixture(new Vector3(0,2.93f,9.0f), false);
-            Fixture(new Vector3(5.25f,2.93f,12.2f), false);
+            Transform housing = Fixture(new Vector3(5.25f,2.93f,12.2f), false);
             var pilot = Group("Piloto de emergencia", lighting);
             pilot.position = new Vector3(0f, 2.44f, 13.57f);
             Box(pilot, "Soporte", Vector3.zero, new Vector3(.29f, .15f, .10f), metal);
@@ -231,15 +231,17 @@ namespace EcoElectry.Editor.Levels
             // A real shadow-casting source outside the opening projects the window bars across the floor.
             Spotlight("Luna en el patio", new Vector3(3.1f,3.10f,5.15f), new Vector3(-1,-.58f,.33f),
                 new Color32(154,192,241,255), 5.3f, 12, 86);
+            return housing;
         }
 
-        private void Fixture(Vector3 position, bool lit)
+        private Transform Fixture(Vector3 position, bool lit)
         {
             Transform fixture = Group(lit ? "Luminaria encendida" : "Luminaria apagada", lighting);
             fixture.position = position;
             Box(fixture,"Carcasa",Vector3.zero,new Vector3(1.18f,.08f,.25f),metal);
             foreach (float z in new[] {-.064f,.064f})
                 Box(fixture,"Tubo",new Vector3(0,-.05f,z),new Vector3(1.08f,.031f,.038f),lit ? tube : ceiling);
+            return fixture;
         }
 
         private Light Spotlight(string label, Vector3 position, Vector3 direction, Color color, float power, float reach, float cone)

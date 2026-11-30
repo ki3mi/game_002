@@ -4,7 +4,7 @@ Este documento define dónde se guardan los audios del juego y cómo se nombran.
 
 ## Ubicación y nombres
 
-Todos los clips de audio, incluidos música, ambientes, voces y efectos, se ubican en `Assets/Music/`. Los nombres técnicos usan minúsculas, `snake_case`, sin espacios ni tildes. Los textos que ve el jugador siguen escribiéndose en español.
+La carpeta compartida de música, ambientes y efectos es `Assets/EcoElectry/AudioTracks/`. Las voces y los clips propios de cada nivel pueden conservar su carpeta de contenido. Los nombres técnicos usan minúsculas, `snake_case`, sin espacios ni tildes. Los textos que ve el jugador siguen escribiéndose en español.
 
 | Prefijo | Uso |
 | --- | --- |
@@ -20,12 +20,13 @@ Cada archivo se versiona junto con su `.meta`. Si un clip ya está referenciado 
 
 | Nombre actual | Ruta actual | Nombre objetivo | Uso | Estado y referencias |
 | --- | --- | --- | --- | --- |
-| `door.wav` | `Assets/Music/door.wav` | `door.wav` | Apertura y cierre de puertas, incluidas las puertas de sección. | Nuevo en la rama `music`. Todavía no tiene referencias en escenas. |
-| `Untitled #9 (Smáskífa 1).mp3` | `Assets/Music/Untitled #9 (Smáskífa 1).mp3` | `music_corridor.mp3` | Música en bucle del prototipo de pasillos y de la escena del bosque. | Referenciado en `HorrorCorridorPrototype.unity` y `demoScene_free.unity`. El cambio de nombre requiere actualizar esas referencias o conservar el GUID. |
-| `BosqueNocturno.wav` | `Assets/EcoElectry/Content/Audio/Level00/BosqueNocturno.wav` | `amb_forest_night.wav` | Ambiente del bosque durante la llegada al colegio. | Referenciado en `Level00-Introduction.unity`. Bucle, `Play On Awake` desactivado y volumen `0,085`. Pendiente de mover a `Assets/Music/`. |
-| `MotorElectrico.wav` | `Assets/EcoElectry/Content/Audio/Level00/MotorElectrico.wav` | `sfx_truck_engine_loop.wav` | Motor de la camioneta durante la conducción y las cinemáticas. | Referenciado en `Level00-Introduction.unity`. Bucle, `Play On Awake` desactivado y volumen `0,2`. Pendiente de mover a `Assets/Music/`. |
+| `door.wav` | `Assets/EcoElectry/AudioTracks/door.wav` | `door.wav` | Apertura y cierre de puertas, incluidas las puertas de sección. | Nuevo en la rama `music`. Todavía no tiene referencias en escenas. |
+| `Untitled #9 (Smáskífa 1).mp3` | `Assets/EcoElectry/AudioTracks/Untitled #9 (Smáskífa 1).mp3` | `music_corridor.mp3` | Música en bucle del prototipo de pasillos y de la escena del bosque. | Referenciado en `HorrorCorridorPrototype.unity` y `demoScene_free.unity`. El cambio de nombre requiere actualizar esas referencias o conservar el GUID. |
+| `BosqueNocturno.wav` | `Assets/EcoElectry/Content/Audio/Level00/BosqueNocturno.wav` | `amb_forest_night.wav` | Ambiente del bosque durante la llegada al colegio. | Referenciado en `Level00-Introduction.unity`. Bucle, `Play On Awake` desactivado y volumen `0,085`. Pendiente de mover a `Assets/EcoElectry/AudioTracks/`. |
+| `sfx_truck_engine_loop.wav` | `Assets/EcoElectry/AudioTracks/sfx_truck_engine_loop.wav` | `sfx_truck_engine_loop.wav` | Motor de la camioneta durante la conducción y las cinemáticas. | Bucle en `Level00-Introduction.unity`. El motor baja de volumen mientras habla Guille y se detiene al estacionar. |
+| `sfx_barrier_scrape.wav` | `Assets/EcoElectry/AudioTracks/sfx_barrier_scrape.wav` | `sfx_barrier_scrape.wav` | Choques de la camioneta. | Un disparo por impacto lateral o frontal, con volumen según la intensidad. |
 
-La ruta de destino de todas las filas es `Assets/Music/<nombre objetivo>`.
+La ruta propuesta para los clips compartidos es `Assets/EcoElectry/AudioTracks/<nombre objetivo>`.
 
 ## Audios a incorporar
 
@@ -110,7 +111,7 @@ Los nombres siguientes reservan la ranura de cada clip. Los archivos marcados co
 
 ## Comprobación al incorporar un audio
 
-1. Confirmar que el archivo y su `.meta` están en `Assets/Music/` con el nombre de este inventario.
+1. Confirmar que el archivo y su `.meta` están en `Assets/EcoElectry/AudioTracks/` con el nombre de este inventario.
 2. Comprobar que el `AudioSource` use el clip correcto y que `Play On Awake`, `Loop`, `Spatial Blend` y volumen correspondan a su categoría.
 3. Si el clip sustituye a otro ya referenciado, revisar las escenas `Level00-Introduction.unity`, `HorrorCorridorPrototype.unity` y `demoScene_free.unity` antes de retirar el original.
 4. Probar el momento de activación en Play Mode: llegada, conducción, pisadas sobre césped y hormigón, puertas, inventario, reparación, anomalías y menús.

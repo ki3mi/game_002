@@ -246,6 +246,7 @@ namespace EcoElectry.Unity.Levels
 
             pickupTarget.enabled = false;
             if (video != null) video.Prepare();
+            GameplayAudio.Play(cassette, GameplayAudio.Shared?.partPickup, .58f, 4f);
             Begin(State.PickingUp);
         }
 
@@ -254,6 +255,7 @@ namespace EcoElectry.Unity.Levels
             start = new Pose(tape.position, tape.rotation);
             elapsed = 0f;
             state = next;
+            if (next == State.Inserting) GameplayAudio.Play(deck, GameplayAudio.Shared?.vhsInsert, .72f, 5f);
         }
 
         private static Pose HeldPose(Camera view) =>

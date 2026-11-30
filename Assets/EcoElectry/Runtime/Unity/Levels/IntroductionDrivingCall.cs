@@ -11,8 +11,8 @@ namespace EcoElectry.Unity.Levels
         private const int ParkingClip = 5;
         private const float AutoAnswerDelay = 6f;
 
-        // The final cue leaves roughly 550 m before the arrival sequence takes over.
-        private static readonly float[] Cues = { 0f, 0.22f, 0.39f, 0.56f, 0.80f };
+        private const float ApproachCueDistance = 680f;
+        private const float FragmentPause = 1f;
         private static readonly Color32 Amber = MaintenanceUi.Brass;
         private static readonly Color32 Paper = MaintenanceUi.Paper;
         private static readonly string[][] Captions =
@@ -77,10 +77,12 @@ namespace EcoElectry.Unity.Levels
         private bool answered;
         private int next;
         private int playing = -1;
-        private float nextAllowedTime;
+        private bool approachQueued;
+        private float nextFragmentAt;
         private bool closed;
         private float closeTime;
         internal IntroductionWaypoint Waypoint => waypoint;
+        internal bool IsSpeaking => voice.isPlaying;
 
         internal bool TryYieldToGuard()
         {
@@ -207,8 +209,9 @@ namespace EcoElectry.Unity.Levels
             ringer.Play();
         }
 
-        internal void Tick(float roadProgress, bool canAnswer, bool parked, bool walking)
+        internal void Tick(float roadRemaining, bool canAnswer, bool arriving, bool parked, bool walking)
         {
+            approachQueued |= arriving || roadRemaining <= ApproachCueDistance;
             if (closed)
             {
                 if (Time.time >= closeTime && panel.gameObject.activeSelf) panel.gameObject.SetActive(false);
@@ -238,6 +241,7 @@ namespace EcoElectry.Unity.Levels
 
                 bool ended = playing == Captions.Length - 1;
                 playing = -1;
+                nextFragmentAt = Time.time + FragmentPause;
                 if (ended)
                 {
                     closed = true;
@@ -247,18 +251,23 @@ namespace EcoElectry.Unity.Levels
                     ringer.PlayOneShot(hangupTone);
                     return;
                 }
-                panel.gameObject.SetActive(false);
-                nextAllowedTime = Time.time + 1f;
+                caption.gameObject.SetActive(false);
             }
 
-            if (parked) next = Mathf.Max(next, ParkingClip);
-            if (next >= clips.Length || Time.time < nextAllowedTime) return;
-            if (next < ParkingClip ? roadProgress < Cues[next] : !parked || (next > ParkingClip && !walking)) return;
+            if (next >= clips.Length || Time.time < nextFragmentAt) return;
+            bool waitingForApproach = next == ParkingClip - 1 && !approachQueued;
+            bool waitingForParking = next >= ParkingClip && (!parked || (next > ParkingClip && !walking));
+            if (waitingForApproach || waitingForParking)
+            {
+                panel.gameObject.SetActive(false);
+                return;
+            }
 
             int index = next++;
             if (clips[index] == null) return;
             playing = index;
             voice.clip = clips[index];
+            caption.gameObject.SetActive(true);
             PaintCaption(0f);
             RevealPanel();
             voice.Play();

@@ -91,11 +91,16 @@ namespace EcoElectry.Unity.Levels
         {
             if (GamePreferences.Read(GamePreferences.Guidance, 1) != 0)
                 ShowMarker(view, position, target);
+            ShowInstruction(step);
+        }
+
+        internal void ShowInstruction(string step)
+        {
             if (instruction.text != step) instruction.text = step;
             banner.SetActive(true);
         }
 
-        internal void ShowMarker(Camera view, Vector3 positionInWorld, string text)
+        internal void ShowMarker(Camera view, Vector3 positionInWorld, string text, float fadeSeconds = .16f)
         {
             Vector3 projected = view.WorldToViewportPoint(positionInWorld);
             Vector2 size = canvas.rect.size;
@@ -128,7 +133,7 @@ namespace EcoElectry.Unity.Levels
                 shownAt = Time.unscaledTime;
                 marker.gameObject.SetActive(true);
             }
-            visibility.alpha = MaintenanceUi.ReducedMotion ? 1f : Mathf.SmoothStep(0f, 1f, (Time.unscaledTime - shownAt) / .16f);
+            visibility.alpha = MaintenanceUi.ReducedMotion ? 1f : Mathf.SmoothStep(0f, 1f, (Time.unscaledTime - shownAt) / fadeSeconds);
         }
 
         internal static Vector3 GuardApproach(Transform booth) => booth.TransformPoint(0.3f, 0f, -3.25f);

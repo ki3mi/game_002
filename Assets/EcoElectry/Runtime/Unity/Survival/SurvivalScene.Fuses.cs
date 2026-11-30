@@ -56,6 +56,7 @@ namespace EcoElectry.Unity.Survival
                         Notify("Consulta la caja de repuestos en Limpieza.");
                         return;
                     }
+                    GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
                     SyncSpareVisibility();
                     Notify("Fusible guardado. Pulsa J para verlo.");
                     break;
@@ -156,7 +157,10 @@ namespace EcoElectry.Unity.Survival
                     if (!repair.CoverOn) repairFeedback = "Coloca la tapa antes de fijarla.";
                     else if (!driverEquipped) repairFeedback = "Equipa el destornillador para girar el tornillo.";
                     else if (repair.TryTurnScrew(hit.Index))
+                    {
                         preview.MoveScrew(hit.Index, repair.IsFastened(hit.Index));
+                        if (repair.Completed) GameplayAudio.Play(transform, GameplayAudio.Shared?.panelVerify, .46f);
+                    }
                     else repairFeedback = "Retira la tapa y revisa los fusibles.";
                     break;
                 case InspectionPreview.TargetKind.Cover:
@@ -204,6 +208,7 @@ namespace EcoElectry.Unity.Survival
             if (result != FuseMountResult.Mounted) return;
             StowRepairProbes();
             preview.MoveFuse(index, FusePosition.Bench, -1, repair);
+            GameplayAudio.Play(transform, GameplayAudio.Shared?.partInstall, .66f);
         }
     }
 }

@@ -32,7 +32,10 @@ namespace EcoElectry.Unity.Interaction
                 door = hit.collider.GetComponentInChildren<PuertaInteractable>();
 
             if (door != null && door.isActiveAndEnabled && Keyboard.current?.eKey.wasPressedThisFrame == true)
+            {
                 door.Interact(explorer);
+                GameplayAudio.PlayDoor(door.transform);
+            }
         }
 
         private void OnGUI()
