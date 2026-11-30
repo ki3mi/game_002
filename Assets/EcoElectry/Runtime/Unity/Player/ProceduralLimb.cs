@@ -2,6 +2,11 @@ using UnityEngine;
 
 namespace EcoElectry.Unity.Player
 {
+    public interface IProceduralLegLimits
+    {
+        void DelegarPiernas(Transform pelvis, Transform izquierda, Transform derecha);
+    }
+
     internal sealed class ProceduralLimb
     {
         internal readonly Transform Upper, Lower, Tip;
@@ -10,6 +15,8 @@ namespace EcoElectry.Unity.Player
         private readonly Vector3 upperAxis, lowerAxis;
         private readonly float upperLength, lowerLength;
         internal float Reach => upperLength + lowerLength;
+        internal float UpperLength => upperLength;
+        internal float LowerLength => lowerLength;
 
         internal ProceduralLimb(Transform upper, Transform lower, Transform tip, Quaternion facing)
         {
@@ -32,21 +39,27 @@ namespace EcoElectry.Unity.Player
             Lower.localRotation = lowerRest;
             Tip.localRotation = tipRest;
 
-            Vector3 origin = Upper.position;
-            Vector3 direction = (goal - origin).normalized;
-            if (direction == Vector3.zero) return;
+            Predict(goal, bend, out Vector3 joint, out Vector3 end);
+            RotateTowards(Upper, upperAxis, joint);
+            RotateTowards(Lower, lowerAxis, end);
+            Tip.rotation = facing * tipFacing;
+        }
 
-            float distance = Mathf.Clamp(Vector3.Distance(goal, origin),
+        internal void Predict(Vector3 goal, Vector3 bend, out Vector3 joint, out Vector3 end)
+        {
+            Vector3 origin = Upper.position;
+            Vector3 ray = goal - origin;
+            Vector3 direction = ray.sqrMagnitude > .000001f ? ray.normalized : Upper.TransformDirection(upperAxis);
+
+            float distance = Mathf.Clamp(ray.magnitude,
                 Mathf.Abs(upperLength - lowerLength) + .004f, upperLength + lowerLength - .004f);
             Vector3 side = Vector3.ProjectOnPlane(bend, direction).normalized;
             if (side.sqrMagnitude < .01f) side = Vector3.ProjectOnPlane(Upper.up, direction).normalized;
             if (side.sqrMagnitude < .01f) side = Vector3.ProjectOnPlane(Upper.right, direction).normalized;
             float along = (upperLength * upperLength - lowerLength * lowerLength + distance * distance) / (2f * distance);
             float outwards = Mathf.Sqrt(Mathf.Max(0f, upperLength * upperLength - along * along));
-            Vector3 joint = origin + direction * along + side * outwards;
-            RotateTowards(Upper, upperAxis, joint);
-            RotateTowards(Lower, lowerAxis, origin + direction * distance);
-            Tip.rotation = facing * tipFacing;
+            joint = origin + direction * along + side * outwards;
+            end = origin + direction * distance;
         }
 
         internal void AlignSocket(Transform socket) => socket.localRotation = Quaternion.Inverse(tipFacing);

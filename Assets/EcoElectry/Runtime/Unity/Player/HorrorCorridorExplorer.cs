@@ -24,15 +24,17 @@ namespace EcoElectry.Unity.Player
         [SerializeField, Min(0.01f)] private float accelerationTime = 0.16f;
         [SerializeField, Min(0f)] private float mouseSensitivity = 0.12f;
         [SerializeField, Min(0.1f)] private float eyeHeight = 1.65f;
-        [SerializeField, Range(0f, 1f)] private float bobIntensity = 1f;
         [SerializeField, Min(0.1f)] private float stepLength = 0.72f;
-        [SerializeField, Range(0f, 0.04f)] private float verticalBob = 0.015f;
-        [SerializeField, Range(0f, 1f)] private float rollDegrees = 0.28f;
+        [SerializeField, Min(0.1f)] private float jumpHeight = 0.64f;
+
+        private const float JumpAnticipation = .075f;
+        private const float JumpBuffer = .13f;
 
         private CharacterController body;
         private InputAction move;
         private InputAction look;
         private InputAction sprint;
+        private InputAction jump;
         private InputAction toggleLight;
         private CorridorBrightness brightness;
         private CorridorFlicker flashlightFlicker;
@@ -40,18 +42,24 @@ namespace EcoElectry.Unity.Player
         private float flashlightIntensity;
         private Vector3 velocity;
         private float fallSpeed;
+        private float jumpBuffer, jumpWindup, airTime;
+        private bool jumped;
         private float pitch;
-        private float phase;
         private float stepDistance;
         private AudioSource footsteps;
+        private AudioClip[] concreteSteps;
+        private AudioClip concreteLanding;
+        private int stepSoundIndex;
         private AudioSource schoolAmbience;
-        private float bobWeight;
         private bool sprintLatched;
         private FirstPersonBody presentation;
         private Vector3 groundVelocity;
         private Vector3 walkIntent;
         private Transform eyes;
+        private Vector3 cameraMotion, cameraMotionVelocity;
         private RaycastHit[] cameraHits;
+        private readonly RaycastHit[] paceHits = new RaycastHit[8];
+        private readonly RaycastHit[] aimHits = new RaycastHit[16];
         private bool thirdPerson;
         private float cameraDistance = -1f;
         internal Transform Eyes => eyes != null ? eyes : view.transform;
@@ -62,6 +70,28 @@ namespace EcoElectry.Unity.Player
             Cursor.lockState == CursorLockMode.Locked && !IsImageMenuOpen && survival?.BlocksExplorerInput != true;
         internal bool IsImageMenuOpen => brightness?.IsOpen == true;
 
+        internal bool TryAimHit(Ray ray, float reach, QueryTriggerInteraction triggers, out RaycastHit bestHit)
+        {
+            int count = Physics.RaycastNonAlloc(ray, aimHits, reach, Physics.DefaultRaycastLayers, triggers);
+            RaycastHit[] hits = aimHits;
+            if (count == hits.Length)
+            {
+                hits = Physics.RaycastAll(ray, reach, Physics.DefaultRaycastLayers, triggers);
+                count = hits.Length;
+            }
+
+            bestHit = default;
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit hit = hits[i];
+                if (hit.distance >= nearest || hit.collider.transform.IsChildOf(transform)) continue;
+                nearest = hit.distance;
+                bestHit = hit;
+            }
+            return bestHit.collider != null;
+        }
+
         internal void ResetMovement()
         {
             velocity = Vector3.zero;
@@ -69,11 +99,12 @@ namespace EcoElectry.Unity.Player
             walkIntent = Vector3.zero;
             presentation?.Reset();
             fallSpeed = 0f;
+            jumpBuffer = jumpWindup = airTime = 0f;
+            jumped = false;
             pitch = 0f;
             cameraDistance = -1f;
-            phase = 0f;
+            cameraMotion = cameraMotionVelocity = Vector3.zero;
             stepDistance = 0f;
-            bobWeight = 0f;
             sprintLatched = false;
             ApplyView();
         }
@@ -91,8 +122,14 @@ namespace EcoElectry.Unity.Player
                 return;
             }
 
-            footsteps = GameplayAudio.AddSource(gameObject, 6f);
+            var footEmitter = new GameObject("Pisadas del jugador");
+            footEmitter.transform.SetParent(transform, false);
+            footsteps = GameplayAudio.AddSource(footEmitter, 6f);
+            concreteSteps = Resources.LoadAll<AudioClip>("Pisadas/SueloDuro");
+            concreteLanding = Resources.Load<AudioClip>("Pisadas/Aterrizaje_Concreto");
             sprint = controls.FindAction("Player/Sprint")?.Clone();
+            jump = controls.FindAction("Player/Jump")?.Clone() ??
+                new InputAction("Jump", InputActionType.Button, "<Keyboard>/space");
             toggleLight = new InputAction("Flashlight", InputActionType.Button, flashlightBinding);
             brightness = new CorridorBrightness(view, flashlight, brightnessPreferenceKey, grainPreferenceKey);
             flashlightIntensity = flashlight.intensity;
@@ -101,9 +138,10 @@ namespace EcoElectry.Unity.Player
             eyes = new GameObject("Punto de vista del jugador").transform;
             eyes.SetParent(view.transform.parent, false);
             ApplyView();
-            if (gameObject.scene.name is "HorrorCorridorPrototype" or "Level00-Introduction" or "Level01" or "Level02")
+            if (bodyPrefab != null || gameObject.scene.name is "HorrorCorridorPrototype" or "Level00-Introduction" or "Level01" or "Level02")
             {
-                presentation = FirstPersonBody.Create(transform, body, eyes, bodyPrefab != null ? bodyPrefab : FirstPersonAvatar.Load());
+                var avatar = FirstPersonAvatar.Load();
+                presentation = FirstPersonBody.Create(transform, body, eyes, bodyPrefab != null ? bodyPrefab : avatar?.Prefab);
                 if (presentation != null) gameObject.AddComponent<FirstPersonBodyDriver>();
             }
         }
@@ -116,6 +154,7 @@ namespace EcoElectry.Unity.Player
                 schoolAmbience = GameplayAudio.Loop(transform, GameplayAudio.Shared?.schoolHall, .15f);
             look?.Enable();
             sprint?.Enable();
+            jump?.Enable();
             toggleLight?.Enable();
             flashlightFlicker?.Restart(Time.time);
             if (UnityEngine.Application.isFocused) SetCursorLocked(true);
@@ -126,6 +165,7 @@ namespace EcoElectry.Unity.Player
             move?.Disable();
             look?.Disable();
             sprint?.Disable();
+            jump?.Disable();
             toggleLight?.Disable();
             brightness?.Close();
             if (footsteps != null) footsteps.Stop();
@@ -137,8 +177,10 @@ namespace EcoElectry.Unity.Player
             walkIntent = Vector3.zero;
             RestoreFirstPerson();
             presentation?.Release();
+            cameraMotion = cameraMotionVelocity = Vector3.zero;
             fallSpeed = 0f;
-            bobWeight = 0f;
+            jumpBuffer = jumpWindup = airTime = 0f;
+            jumped = false;
             sprintLatched = false;
             SetCursorLocked(false);
         }
@@ -148,6 +190,7 @@ namespace EcoElectry.Unity.Player
             move?.Dispose();
             look?.Dispose();
             sprint?.Dispose();
+            jump?.Dispose();
             toggleLight?.Dispose();
             presentation?.Dispose();
             if (eyes != null) Destroy(eyes.gameObject);
@@ -171,7 +214,7 @@ namespace EcoElectry.Unity.Player
             {
                 velocity = Vector3.zero;
                 groundVelocity = Vector3.zero;
-                bobWeight = 0f;
+                jumpBuffer = jumpWindup = 0f;
                 return;
             }
             if (Time.deltaTime <= 0f) return;
@@ -196,7 +239,7 @@ namespace EcoElectry.Unity.Player
                 brightness.Open();
                 velocity = Vector3.zero;
                 groundVelocity = Vector3.zero;
-                bobWeight = 0f;
+                jumpBuffer = jumpWindup = 0f;
                 SetCursorLocked(false);
                 return;
             }
@@ -220,6 +263,7 @@ namespace EcoElectry.Unity.Player
             pitch = Mathf.Clamp(pitch - delta.y, -85f, 85f);
             bool toggle = GamePreferences.Read(GamePreferences.Sprint, 0) != 0;
             if (toggle && sprint?.WasPressedThisFrame() == true) sprintLatched = !sprintLatched;
+            if (jump.WasPressedThisFrame()) jumpBuffer = JumpBuffer;
             Walk(move.ReadValue<Vector2>(), Time.deltaTime, toggle ? sprintLatched : sprint?.IsPressed() == true);
         }
 
@@ -227,27 +271,102 @@ namespace EcoElectry.Unity.Player
         {
             input = Vector2.ClampMagnitude(input, 1f);
             // Allow forward and forward-diagonal sprint, including analog input.
-            sprinting = sprinting && input.y > .1f && input.y >= Mathf.Abs(input.x) * .65f;
+            sprinting = sprinting && input.y > .1f && input.y >= Mathf.Abs(input.x) * .98f;
             float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f);
-            Vector3 target = transform.TransformDirection(new Vector3(input.x, 0f, input.y)) * speed;
+            float strafe = Mathf.InverseLerp(.70f, 1f, Mathf.Abs(input.normalized.x));
+            float diagonal = Mathf.Abs(input.normalized.x * input.normalized.y) * 2f;
+            // Set a sustainable pace for the whole step. The collider must keep advancing
+            // between contacts instead of speeding up and braking with each ankle.
+            speed *= Mathf.Lerp(1f, .45f, strafe) * Mathf.Lerp(1f, sprinting ? .79f : .70f, diagonal) *
+                Mathf.Lerp(1f, .88f, -input.y);
+            Vector3 direction = transform.TransformDirection(new Vector3(input.x, 0f, input.y));
+            if (sprinting && body.isGrounded && HasStairTreads(direction.normalized))
+                speed = Mathf.Min(speed, walkSpeed * .96f);
+            Vector3 target = direction * speed;
             walkIntent = target;
+            bool wasGrounded = body.isGrounded && !jumped;
             Vector3 previousVelocity = velocity;
-            velocity = Vector3.MoveTowards(velocity, target, speed * dt / accelerationTime);
-            fallSpeed = body.isGrounded ? -2f : fallSpeed + Physics.gravity.y * dt;
+            float steering = airTime > .11f || jumped ? .57f : 1f;
+            velocity = Vector3.MoveTowards(velocity, target, speed * dt * steering / accelerationTime);
+            float gravity = Physics.gravity.y;
+            if (wasGrounded) fallSpeed = -2f;
+            float anticipation = 0f;
+            if (wasGrounded && jumpBuffer > 0f && jumpWindup <= 0f)
+            {
+                jumpWindup = JumpAnticipation;
+                jumpBuffer = 0f;
+            }
+            jumpBuffer = Mathf.Max(0f, jumpBuffer - dt);
+            if (jumpWindup > 0f)
+            {
+                jumpWindup = wasGrounded ? Mathf.Max(0f, jumpWindup - dt) : 0f;
+                if (wasGrounded && jumpWindup <= 0f)
+                {
+                    fallSpeed = Mathf.Sqrt(-2f * gravity * jumpHeight);
+                    jumped = true;
+                }
+                else if (wasGrounded)
+                    anticipation = 1f - jumpWindup / JumpAnticipation;
+            }
             Vector3 before = transform.position;
-            CollisionFlags contacts = body.Move(((previousVelocity + velocity) * 0.5f + Vector3.up * fallSpeed) * dt);
+            bool integrateGravity = !wasGrounded || jumped;
+            float verticalStep = fallSpeed + (integrateGravity ? gravity * dt * .5f : 0f);
+            if (integrateGravity) fallSpeed += gravity * dt;
+            Vector3 displacement = (previousVelocity + velocity) * (.5f * dt);
+            CollisionFlags contacts = body.Move(displacement + Vector3.up * (verticalStep * dt));
+            if ((contacts & CollisionFlags.Above) != 0 && fallSpeed > 0f) fallSpeed = 0f;
+            bool onGround = (contacts & CollisionFlags.Below) != 0 && !(jumped && fallSpeed > 0f);
+            float impact = 0f;
+            if (onGround)
+            {
+                if (jumped || airTime >= .12f)
+                {
+                    impact = -fallSpeed;
+                    stepDistance = 0f;
+                    if (impact > 2f) PlayLanding(impact);
+                }
+                jumped = false;
+                airTime = 0f;
+            }
+            else airTime += dt;
+            bool leavingLedge = airTime >= .065f && fallSpeed < -2.45f;
+            presentation?.SetVerticalMotion(anticipation, jumped || leavingLedge, fallSpeed, impact);
 
             Vector3 actual = transform.position - before;
             actual.y = 0f;
-            float distance = (contacts & CollisionFlags.Below) != 0 ? actual.magnitude : 0f;
+            float distance = onGround ? actual.magnitude : 0f;
             groundVelocity = distance > 0f ? actual / dt : Vector3.zero;
-            phase = Mathf.Repeat(phase + distance * Mathf.PI / stepLength, Mathf.PI * 2f);
-            UpdateFootsteps(distance, sprinting);
-            float speedWeight = Mathf.Clamp01(distance / (dt * speed));
-            bobWeight = Mathf.Lerp(bobWeight, speedWeight, 1f - Mathf.Exp(-14f * dt));
+            if (presentation == null) UpdateUnriggedFootsteps(distance, sprinting && speed > walkSpeed);
         }
 
-        private void UpdateFootsteps(float distance, bool sprinting)
+        private bool HasStairTreads(Vector3 direction)
+        {
+            Bounds bounds = body.bounds;
+            Vector3 origin = new(bounds.center.x, bounds.min.y + .49f, bounds.center.z);
+            float previous = origin.y - .49f;
+            for (int sample = 0; sample < 3; sample++)
+            {
+                int count = Physics.RaycastNonAlloc(origin + direction * (.27f * sample), Vector3.down,
+                    paceHits, 1.04f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                float nearest = float.PositiveInfinity;
+                float height = previous;
+                bool flat = false;
+                for (int i = 0; i < count; i++)
+                {
+                    RaycastHit hit = paceHits[i];
+                    if (hit.distance >= nearest || hit.normal.y < .65f || hit.transform.IsChildOf(transform)) continue;
+                    nearest = hit.distance;
+                    height = hit.point.y;
+                    flat = hit.normal.y > .996f;
+                }
+                float change = Mathf.Abs(height - previous);
+                if (sample > 0 && flat && change >= .105f && change <= body.stepOffset + .025f) return true;
+                previous = height;
+            }
+            return false;
+        }
+
+        private void UpdateUnriggedFootsteps(float distance, bool sprinting)
         {
             if (distance <= 0f) return;
             stepDistance += distance;
@@ -255,25 +374,32 @@ namespace EcoElectry.Unity.Player
             if (stepDistance < stride) return;
             stepDistance %= stride;
 
-            var audio = GameplayAudio.Shared;
-            if (audio == null) return;
             Bounds capsule = body.bounds;
-            Vector3 feet = new(capsule.center.x, capsule.min.y + .16f, capsule.center.z);
-            bool grass = Physics.Raycast(feet, Vector3.down, out RaycastHit ground, .4f,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) &&
-                (ground.collider is TerrainCollider ||
-                    ground.collider.name.Contains("césped", System.StringComparison.OrdinalIgnoreCase) ||
-                    ground.collider.name.Contains("grass", System.StringComparison.OrdinalIgnoreCase));
+            PlayFootfall(new Vector3(capsule.center.x, capsule.min.y, capsule.center.z), sprinting ? 1f : .35f);
+        }
 
-            AudioClip clip = grass ? audio.grassStep : audio.concreteStep;
-            if (clip == null || footsteps == null) return;
-            footsteps.pitch = Random.Range(.94f, 1.07f);
-            footsteps.PlayOneShot(clip, (grass ? .31f : .46f) * (sprinting ? 1.22f : 1f));
+        private void PlayFootfall(Vector3 contact, float strength)
+        {
+            if (concreteSteps.Length == 0 || footsteps == null) return;
+            footsteps.transform.position = contact + Vector3.up * .06f;
+            footsteps.pitch = Mathf.Lerp(.95f, 1.06f, strength) * Random.Range(.97f, 1.03f);
+            footsteps.PlayOneShot(concreteSteps[stepSoundIndex], Mathf.Lerp(.13f, .27f, strength));
+            stepSoundIndex = (stepSoundIndex + 1) % concreteSteps.Length;
+        }
+
+        private void PlayLanding(float impact)
+        {
+            if (concreteLanding == null || footsteps == null) return;
+            float weight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 7.8f, impact));
+            Bounds capsule = body.bounds;
+            footsteps.transform.position = new Vector3(capsule.center.x, capsule.min.y + .06f, capsule.center.z);
+            footsteps.pitch = Mathf.Lerp(1.05f, .85f, weight);
+            footsteps.PlayOneShot(concreteLanding, Mathf.Lerp(.17f, .54f, weight));
         }
 
         private void LateUpdate()
         {
-            ApplyView();
+            if (presentation == null) ApplyView();
             if (flashlight.enabled)
                 flashlight.intensity = flashlightIntensity * (1f - flashlightFlickerDepth * flashlightFlicker.Sample(Time.time));
         }
@@ -291,6 +417,10 @@ namespace EcoElectry.Unity.Player
 
         internal void FollowProp(Transform prop) => presentation?.FollowProp(prop);
 
+        internal Transform PropGrip => presentation?.PropGrip;
+
+        internal void CarryProp() => presentation?.CarryProp();
+
         internal void ShowHeldItem(GameObject model, bool flashlight = false) => presentation?.HoldItem(model, flashlight);
 
         internal void PresentBody()
@@ -299,6 +429,15 @@ namespace EcoElectry.Unity.Player
             bool canAnimate = survival?.BlocksExplorerInput != true && !IsImageMenuOpen;
             presentation?.Tick(canAnimate ? groundVelocity : Vector3.zero, canAnimate ? walkIntent : Vector3.zero,
                 walkSpeed, CanReach, body.isGrounded, Time.deltaTime);
+            if (presentation == null) return;
+            if (canAnimate && presentation.TakeFootfall(out Vector3 contact, out float strength))
+                PlayFootfall(contact, strength);
+            if (MaintenanceUi.ReducedMotion)
+                cameraMotion = cameraMotionVelocity = Vector3.zero;
+            else
+                cameraMotion = Vector3.SmoothDamp(cameraMotion, presentation.BodyCameraOffset,
+                    ref cameraMotionVelocity, .11f, .28f, Time.deltaTime);
+            ApplyView();
         }
 
         private void RestoreFirstPerson()
@@ -338,18 +477,20 @@ namespace EcoElectry.Unity.Player
 
         private void ApplyView()
         {
-            float weight = MaintenanceUi.ReducedMotion ? 0f : bobWeight * bobIntensity;
-            float side = Mathf.Sin(phase) * weight;
-            Vector3 offset = new Vector3(0.006f * side, Mathf.Sin(2f * phase) * verticalBob * weight, 0f);
+            Vector3 offset = MaintenanceUi.ReducedMotion ? Vector3.zero : cameraMotion;
+            if (presentation != null) offset.z = .11f;
+            float height = eyeHeight + offset.y;
 
             // Keep the entire near plane inside the collision capsule, even facing a jamb side-on.
             float halfSegment = Mathf.Max(0f, body.height * 0.5f - body.radius);
-            float capDistance = Mathf.Max(0f, Mathf.Abs(eyeHeight - body.center.y) - halfSegment);
+            float capDistance = Mathf.Max(0f, Mathf.Abs(height - body.center.y) - halfSegment);
             float halfPlane = Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * 0.5f);
             float planeRadius = view.nearClipPlane * Mathf.Sqrt(1f + halfPlane * halfPlane * (1f + view.aspect * view.aspect));
-            float clearance = Mathf.Max(0f, body.radius - body.skinWidth - capDistance - planeRadius);
-            eyes.SetLocalPositionAndRotation(Vector3.up * eyeHeight + Vector3.ClampMagnitude(offset, clearance),
-                Quaternion.Euler(pitch, 0f, rollDegrees * side));
+            float safeRadius = Mathf.Max(0f, body.radius - body.skinWidth - planeRadius);
+            float clearance = Mathf.Sqrt(Mathf.Max(0f, safeRadius * safeRadius - capDistance * capDistance));
+            eyes.SetLocalPositionAndRotation(Vector3.up * height +
+                Vector3.ClampMagnitude(new Vector3(offset.x, 0f, offset.z), clearance),
+                Quaternion.Euler(pitch, 0f, 0f));
             if (!thirdPerson)
             {
                 view.transform.SetPositionAndRotation(eyes.position, eyes.rotation);

@@ -18,15 +18,22 @@ namespace EcoElectry.Unity.Player
     internal sealed class FirstPersonBody
     {
         private static readonly Quaternion ModelForward = Quaternion.Euler(0f, 180f, 0f);
-        private static readonly Vector3 ModelOffset = new(0f, 0f, -.165f);
+        // Half-extents of the larger shoe and work boot from the two playable rigs.
+        private const float BootHalfWidth = .073f;
+        private const float BootHalfLength = .154f;
+        private const float BootCenter = .054f;
+        private const float ToeOut = 2.5f;
+        private const float AnkleYawLimit = 39f;
         private sealed class Foot
         {
             internal ProceduralLimb limb;
-            internal Vector3 offset, hipOffset;
+            internal Vector3 offset;
             internal Vector3 start, landing, position;
+            internal Vector3 crossingRoute, stepDirection;
+            internal float clearance;
             internal Quaternion rotation, takeoffRotation, landingRotation;
-            internal float swingFraction;
-            internal bool swinging;
+            internal float progress, duration, heelLift, swingRate, lastPlan;
+            internal bool swinging, recovering, openingFromRest;
         }
 
         private sealed class Hand
@@ -40,25 +47,39 @@ namespace EcoElectry.Unity.Player
         private readonly Transform player, camera, model, hips, chest;
         private readonly CharacterController capsule;
         private readonly Transform flashlightSocket, carrySocket;
+        private readonly float propShoulderHeight;
         private readonly Vector3 hipsRest;
         private readonly Quaternion chestRest, hipsRotationRest;
+        private readonly Quaternion chestFacing;
         private readonly Foot leftFoot, rightFoot;
         private readonly Hand leftHand, rightHand;
         private readonly RaycastHit[] groundHits = new RaycastHit[12];
-        private readonly List<(SkinnedMeshRenderer Skin, Mesh Full, Mesh Cropped)> bodyMeshes = new();
+        private readonly Collider[] ankleHits = new Collider[8];
+        private readonly List<(SkinnedMeshRenderer Skin, Mesh Full, Mesh Cropped, Material[] Original, Material[] Near)> bodyMeshes = new();
+        private readonly Dictionary<Material, Material> ditherMaterials = new();
         private readonly List<(SkinnedMeshRenderer Skin, bool WasHidden)> headRenderers = new();
         private Quaternion stanceRotation = Quaternion.identity;
         private GameObject lamp, carried;
         private Transform propContact;
         private Transform reachAnchor;
-        private Vector3 reachLocal, reachPoint, handTarget, handDirection, previousPosition, travelDirection;
-        private Vector3 poseDirection;
+        private Vector3 reachLocal, reachPoint, handTarget, handDirection, previousPosition, bodyDisplacement;
         private Action onContact;
-        private Foot lastLanded;
-        private float locomotionPhase, launch, weightShift, pelvisDrop, feetYaw;
-        private float gait, run, reachWeight, grip, bend, stepCycle, contactTime, gestureUntil, carriedUntil;
-        private int focusFrame = -1, propFrame = -1;
-        private bool groundedPose, hasHandTarget, walking, thirdPerson;
+        private Foot lastLanded, swing, nextDirectionalFoot;
+        private int stepSide;
+        private bool sideStep, firstDirectionalStep;
+        private float doubleSupport, torsoYaw, groundGrace, transferReserve;
+        private bool movingLastFrame;
+        private Vector3 balanceOffset, reachOffset;
+        private readonly Vector3 restEye;
+        private float pelvisDrop, feetYaw, bodyYaw;
+        private float previousFacing, turnRate, turnRecovery;
+        private float gait, run, reachWeight, propHoldWeight, grip, bend, armPhase, contactTime, gestureUntil, carriedUntil;
+        private float jumpAnticipation, verticalSpeed, airWeight, airborneTime, landingTime, landingStrength;
+        private bool airborne, ledgeAirborne;
+        private int focusFrame = -1, propFrame = -1, carryFrame = -1;
+        private bool groundedPose, hasHandTarget, thirdPerson;
+        private Vector3 footfallPosition;
+        private float footfallStrength;
 
         private FirstPersonBody(Transform player, CharacterController capsule, Transform eyes, Animator avatar)
         {
@@ -68,21 +89,26 @@ namespace EcoElectry.Unity.Player
             model = avatar.transform;
             hips = avatar.GetBoneTransform(HumanBodyBones.Hips);
             chest = avatar.GetBoneTransform(HumanBodyBones.Chest);
+            previousFacing = bodyYaw = player.eulerAngles.y;
             hipsRest = hips.localPosition;
             hipsRotationRest = hips.localRotation;
             chestRest = chest.localRotation;
+            chestFacing = Quaternion.Inverse(chest.rotation) * player.rotation;
             leftFoot = MakeFoot(avatar, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot);
             rightFoot = MakeFoot(avatar, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot);
+            foreach (var component in avatar.GetComponents<MonoBehaviour>())
+            {
+                if (component is IProceduralLegLimits limits)
+                    limits.DelegarPiernas(hips, leftFoot.limb.Upper, rightFoot.limb.Upper);
+            }
             leftHand = MakeHand(avatar, true);
             rightHand = MakeHand(avatar, false);
-            flashlightSocket = new GameObject("Agarre de linterna").transform;
-            flashlightSocket.SetParent(leftHand.limb.Tip, false);
-            leftHand.limb.AlignSocket(flashlightSocket);
-            carrySocket = new GameObject("Agarre de objeto").transform;
-            carrySocket.SetParent(rightHand.limb.Tip, false);
-            rightHand.limb.AlignSocket(carrySocket);
+            flashlightSocket = GripSocket(leftHand, "Agarre de linterna");
+            carrySocket = GripSocket(rightHand, "Agarre de objeto");
+            propShoulderHeight = player.InverseTransformPoint(rightHand.limb.Upper.position).y;
             HideHead(avatar.GetBoneTransform(HumanBodyBones.Neck));
             avatar.enabled = false;
+            restEye = player.InverseTransformPoint(chest.position);
         }
 
         internal static FirstPersonBody Create(Transform player, CharacterController capsule, Transform eyes, GameObject prefab)
@@ -91,7 +117,7 @@ namespace EcoElectry.Unity.Player
             GameObject instance = UnityEngine.Object.Instantiate(prefab, player);
             instance.name = "Cuerpo del jugador";
             // The source avatars face -Z and the player controller faces +Z.
-            instance.transform.SetLocalPositionAndRotation(ModelOffset, ModelForward);
+            instance.transform.SetLocalPositionAndRotation(Vector3.zero, ModelForward);
             Animator avatar = instance.GetComponent<Animator>();
             if (avatar != null && avatar.isHuman) return new FirstPersonBody(player, capsule, eyes, avatar);
             UnityEngine.Object.Destroy(instance);
@@ -101,19 +127,34 @@ namespace EcoElectry.Unity.Player
         internal void Reset()
         {
             groundedPose = false;
-            walking = false;
+            movingLastFrame = false;
             leftFoot.swinging = rightFoot.swinging = false;
-            lastLanded = null;
-            locomotionPhase = launch = weightShift = pelvisDrop = feetYaw = 0f;
+            lastLanded = swing = nextDirectionalFoot = null;
+            stepSide = 0;
+            sideStep = firstDirectionalStep = false;
+            pelvisDrop = feetYaw = torsoYaw = doubleSupport = groundGrace = transferReserve = 0f;
+            previousFacing = bodyYaw = player.eulerAngles.y;
+            turnRate = turnRecovery = footfallStrength = 0f;
+            balanceOffset = reachOffset = Vector3.zero;
             stanceRotation = Quaternion.identity;
-            travelDirection = Vector3.zero;
-            poseDirection = Vector3.zero;
             hasHandTarget = false;
-            focusFrame = propFrame = -1;
-            reachWeight = grip = bend = gait = run = stepCycle = gestureUntil = 0f;
+            focusFrame = propFrame = carryFrame = -1;
+            reachWeight = propHoldWeight = grip = bend = gait = run = armPhase = gestureUntil = 0f;
+            jumpAnticipation = verticalSpeed = airWeight = airborneTime = landingTime = landingStrength = 0f;
+            airborne = ledgeAirborne = false;
             onContact = null;
             if (carried != null) UnityEngine.Object.Destroy(carried);
             carried = null;
+        }
+
+        internal void SetVerticalMotion(float anticipation, bool inAir, float speed, float impact)
+        {
+            jumpAnticipation = anticipation;
+            airborne = inAir;
+            verticalSpeed = speed;
+            if (impact <= 2f) return;
+            landingTime = 0f;
+            landingStrength = Mathf.Lerp(.053f, .133f, Mathf.InverseLerp(2f, 6f, impact));
         }
 
         internal void Release()
@@ -125,6 +166,7 @@ namespace EcoElectry.Unity.Player
         internal void Dispose()
         {
             foreach (var entry in bodyMeshes) UnityEngine.Object.Destroy(entry.Cropped);
+            foreach (var material in ditherMaterials.Values) UnityEngine.Object.Destroy(material);
         }
 
         internal void SetThirdPerson(bool active)
@@ -132,7 +174,10 @@ namespace EcoElectry.Unity.Player
             if (thirdPerson == active) return;
             thirdPerson = active;
             foreach (var entry in bodyMeshes)
+            {
                 entry.Skin.sharedMesh = active ? entry.Full : entry.Cropped;
+                entry.Skin.sharedMaterials = active ? entry.Original : entry.Near;
+            }
             foreach (var entry in headRenderers)
                 entry.Skin.forceRenderingOff = !active || entry.WasHidden;
         }
@@ -161,6 +206,10 @@ namespace EcoElectry.Unity.Player
             propFrame = Time.frameCount;
         }
 
+        internal Transform PropGrip => carrySocket;
+
+        internal void CarryProp() => carryFrame = Time.frameCount;
+
         internal void HoldItem(GameObject source, bool flashlight)
         {
             Transform socket = flashlight ? flashlightSocket : carrySocket;
@@ -179,9 +228,28 @@ namespace EcoElectry.Unity.Player
         {
             if (!model.gameObject.activeSelf) model.gameObject.SetActive(true);
             if (dt <= 0f) return;
+            footfallStrength = 0f;
             Vector3 position = player.position;
-            if ((position - previousPosition).sqrMagnitude > 1f) Reset();
+            bodyDisplacement = position - previousPosition;
+            if (bodyDisplacement.sqrMagnitude > 1f)
+            {
+                Reset();
+                bodyDisplacement = Vector3.zero;
+            }
             previousPosition = position;
+            // A capsule can still graze the last tread while its center drops past the edge.
+            // Release the previous contact as soon as the character is actually descending.
+            if (!airborne && (ledgeAirborne || groundedPose && bodyDisplacement.y < -.45f * dt))
+            {
+                float gap = ledgeAirborne ? .12f : .184f;
+                ledgeAirborne = !ProbeGround(capsule.bounds.center, 0f, out Vector3 floor, out _) ||
+                    floor.y < capsule.bounds.min.y - gap;
+                if (ledgeAirborne)
+                {
+                    airborne = true;
+                    verticalSpeed = bodyDisplacement.y / dt;
+                }
+            }
 
             if (carried != null && Time.time >= carriedUntil)
             {
@@ -193,43 +261,19 @@ namespace EcoElectry.Unity.Player
             bool prop = propFrame == Time.frameCount && propContact != null;
             bool aiming = allowFocus && (focusFrame == Time.frameCount || committed);
             Vector3 target = reachAnchor != null ? reachAnchor.TransformPoint(reachLocal) : reachPoint;
-            if (prop) target = propContact.TransformPoint(new Vector3(.105f, -.015f, 0f));
+            if (prop) target = propContact.position;
             float low = Mathf.Clamp01((position.y + .94f - target.y) / .9f);
-            bend = Blend(bend, aiming && !prop ? low : 0f, 9f, dt);
+            float propLean = prop ? Mathf.InverseLerp(.12f, .49f, position.y + propShoulderHeight - target.y) : 0f;
+            bend = Blend(bend, prop ? propLean : aiming ? low : 0f, 9f, dt);
+            propHoldWeight = Blend(propHoldWeight, carryFrame == Time.frameCount ? 1f : 0f, 13f, dt);
 
             float speed = velocity.magnitude;
-            poseDirection = Vector3.Lerp(poseDirection, intent.sqrMagnitude > .0289f ? intent.normalized : Vector3.zero,
-                1f - Mathf.Exp(-12f * dt));
-            gait = Blend(gait, Mathf.Clamp01(speed / walkingSpeed), 11f, dt);
-            run = Blend(run, Mathf.InverseLerp(walkingSpeed, walkingSpeed * 1.55f, intent.magnitude), 10f, dt);
-            Vector3 movement = player.InverseTransformDirection(poseDirection);
-            float directionSign = movement.z < -.33f ? -1f : 1f;
-            float yawTarget = Mathf.Clamp(movement.x * directionSign * 64f, -64f, 64f);
-            feetYaw = Blend(feetYaw, yawTarget, 10f, dt);
-            stanceRotation = Quaternion.Euler(0f, feetYaw, 0f);
-            UpdateFootTargets(velocity, intent, grounded, dt);
-            float wave = Mathf.Sin(stepCycle);
-            float forward = Vector3.Dot(player.forward, poseDirection);
-            float side = Vector3.Dot(player.right, poseDirection);
-            float support = Mathf.Cos(stepCycle);
-            float lookDown = thirdPerson ? 0f : DownwardView();
-            weightShift = Blend(weightShift, LateralSupport() * Mathf.Abs(side) * gait, 21f, dt);
-            float reachDrop = Mathf.Max(DropForFoot(leftFoot), DropForFoot(rightFoot));
-            float desiredDrop = Mathf.Clamp(reachDrop + Mathf.Abs(wave) * gait * .012f, .035f, .175f);
-            if (pelvisDrop <= 0f) pelvisDrop = desiredDrop;
-            pelvisDrop = Blend(pelvisDrop, desiredDrop, desiredDrop > pelvisDrop ? 24f : 12f, dt);
-            hips.localPosition = hipsRest + new Vector3(support * gait * .019f,
-                -pelvisDrop - bend * .14f,
-                bend * -.045f) + hips.parent.InverseTransformVector(StanceRight * weightShift);
-            float hipYaw = feetYaw * .81f;
-            hips.localRotation = Quaternion.AngleAxis(hipYaw, hips.parent.InverseTransformDirection(player.up)) *
-                hipsRotationRest * Quaternion.Euler(0f, 0f, support * gait * 1.8f);
-            chest.localRotation = Quaternion.AngleAxis(-hipYaw, chest.parent.InverseTransformDirection(player.up)) *
-                chestRest * Quaternion.Euler(lookDown * 12f * (1f - bend) -
-                forward * (gait * 3f + run * 6f) - 32f * bend,
-                wave * gait * 3f, wave * gait * 1.5f - side * gait * 3.5f);
-            leftFoot.limb.Solve(leftFoot.position, leftFoot.rotation * Vector3.forward - StanceRight * .08f, leftFoot.rotation);
-            rightFoot.limb.Solve(rightFoot.position, rightFoot.rotation * Vector3.forward + StanceRight * .08f, rightFoot.rotation);
+            gait = Blend(gait, airborne ? 0f : Mathf.Clamp01(speed / walkingSpeed), 11f, dt);
+            run = Blend(run, airborne ? run : Mathf.Min(
+                Mathf.InverseLerp(walkingSpeed, walkingSpeed * 1.55f, intent.magnitude),
+                Mathf.InverseLerp(walkingSpeed * .73f, walkingSpeed * 1.25f, speed)), 10f, dt);
+            AnimateProcedural(velocity, intent, grounded, dt);
+
             PoseHand(leftHand, -1, lamp != null, false, Vector3.zero, dt);
             PoseHand(rightHand, 1, carried != null, aiming || prop, target, dt, prop, committed);
 
@@ -241,213 +285,862 @@ namespace EcoElectry.Unity.Player
             }
         }
 
+        internal Vector3 BodyCameraOffset
+        {
+            get
+            {
+                Vector3 motion = player.InverseTransformPoint(chest.position) - restEye;
+                return new Vector3(Mathf.Clamp(motion.x * .12f, -.015f, .015f),
+                    Mathf.Clamp(motion.y * .23f, -.038f, .015f), 0f);
+            }
+        }
+
+        internal bool TakeFootfall(out Vector3 position, out float strength)
+        {
+            position = footfallPosition;
+            strength = footfallStrength;
+            footfallStrength = 0f;
+            return strength > 0f;
+        }
+
+        private void AnimateProcedural(Vector3 velocity, Vector3 intent, bool grounded, float dt)
+        {
+            Vector3 direction = velocity.sqrMagnitude > .04f ? velocity.normalized : intent.normalized;
+            float forward = Vector3.Dot(direction, player.forward);
+            float side = Vector3.Dot(direction, player.right);
+            float requestedSide = Mathf.Abs(Vector3.Dot(intent.normalized, player.right));
+            float strafeWeight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.84f, .98f, requestedSide));
+            float desiredYaw = side * (forward < -.25f ? -1f : 1f) * Mathf.Lerp(13f, 43f, run) * (1f - strafeWeight);
+            torsoYaw = Blend(torsoYaw, desiredYaw, 9f, dt);
+            feetYaw = Blend(feetYaw, torsoYaw * .72f, 7f, dt);
+            float facing = player.eulerAngles.y;
+            float turn = Mathf.Abs(Mathf.DeltaAngle(previousFacing, facing));
+            previousFacing = facing;
+            turnRate = Blend(turnRate, turn / dt, 20f, dt);
+            turnRecovery = turnRate > 105f ? .26f : Mathf.Max(0f, turnRecovery - dt);
+            float stepHeading = facing + feetYaw;
+            float torsoHeading = facing + torsoYaw * .66f;
+            if (groundedPose && !airborne)
+            {
+                float leftHeading = BootHeading(leftFoot, -1);
+                float rightHeading = BootHeading(rightFoot, 1);
+                float supportHeading = swing == leftFoot ? rightHeading : swing == rightFoot ? leftHeading :
+                    Mathf.LerpAngle(leftHeading, rightHeading, .5f);
+                // The hips can lead the next step without twisting one planted leg across the other.
+                stepHeading = LimitHeading(supportHeading, stepHeading, 50f);
+                torsoHeading = LimitHeading(supportHeading, torsoHeading, swing != null ? 36f : 28f);
+            }
+            float turnResponse = Mathf.Lerp(11f, 17f, Mathf.InverseLerp(50f, 260f, turnRate));
+            bodyYaw = Mathf.LerpAngle(bodyYaw, torsoHeading, 1f - Mathf.Exp(-turnResponse * dt));
+            stanceRotation = Quaternion.Euler(0f, Mathf.DeltaAngle(facing, stepHeading), 0f);
+            airborneTime = airborne ? airborneTime + dt : 0f;
+            UpdateFootTargets(velocity, intent, grounded, dt);
+            Vector3 separation = leftFoot.position - rightFoot.position;
+            Vector3 chestForward = Quaternion.Euler(0f, bodyYaw, 0f) * Vector3.forward;
+            Vector3 swingAxis = Vector3.Slerp(chestForward, direction,
+                sideStep ? .94f : stepSide != 0 ? .43f : 0f);
+            float phase = Vector3.Dot(separation, swingAxis) / Mathf.Lerp(.37f, .63f, run);
+            armPhase = Blend(armPhase, airborne ? 0f : Mathf.Clamp(phase, -1f, 1f), 13f, dt);
+            airWeight = Blend(airWeight, airborne ? 1f : 0f, airborne ? 13f : 22f, dt);
+            landingTime += dt;
+            float landing = landingStrength * Mathf.SmoothStep(0f, 1f, landingTime / .065f) *
+                (1f - Mathf.SmoothStep(0f, 1f, (landingTime - .065f) / .24f));
+
+            Vector3 center = (leftFoot.position + rightFoot.position) * .5f;
+            if (swing != null)
+            {
+                Foot support = swing == leftFoot ? rightFoot : leftFoot;
+                center = Vector3.Lerp(center, support.position, Mathf.Sin(swing.progress * Mathf.PI) * .30f);
+            }
+            Vector3 correction = Vector3.ProjectOnPlane(center - player.position, player.up);
+            // Limit weight transfer independently of the long axis of the stride.
+            Vector3 travel = direction.sqrMagnitude > .1f ? direction : chestForward;
+            Vector3 across = Vector3.Cross(player.up, travel);
+            Vector3 balance = across * Mathf.Clamp(Vector3.Dot(correction, across) * .32f, -.037f, .037f) +
+                travel * Mathf.Clamp(Vector3.Dot(correction, travel) * .16f, -.035f, .035f);
+            bool transferring = grounded && !airborne && intent.sqrMagnitude > .04f;
+            Vector3 neutralHip = hips.parent.TransformPoint(hipsRest);
+            float supportLimit = transferring ? PlantedLimit(travel) : 0f;
+            float remaining = swing == null ? 0f : swing.duration * (1f - swing.progress) / swing.swingRate;
+            float load = Vector3.Dot(neutralHip - player.position, travel) - supportLimit +
+                Mathf.Max(0f, Vector3.Dot(velocity, travel)) * Mathf.Min(.065f, remaining * .46f);
+            float reserve = transferring ? Mathf.Clamp(load + (sideStep ? .055f : .025f), 0f, sideStep ? .10f : .14f) : 0f;
+            // Feet determine the load, while the weight shift stays continuous at touchdown.
+            transferReserve = Blend(transferReserve, reserve, 8f, dt);
+            Vector3 weightShift = balance - travel * transferReserve;
+            if (sideStep)
+                weightShift -= player.forward * Vector3.Dot(weightShift, player.forward) * .85f;
+            balanceOffset = Vector3.Lerp(balanceOffset, weightShift * (1f - airWeight), 1f - Mathf.Exp(-9f * dt));
+            hips.localPosition = hipsRest + hips.parent.InverseTransformVector(balanceOffset);
+            hips.localRotation = Quaternion.AngleAxis(Mathf.DeltaAngle(facing, bodyYaw) - armPhase * gait * (2.3f + run * 3.2f),
+                hips.parent.InverseTransformDirection(player.up)) * hipsRotationRest;
+            float drop = Mathf.Max(0f, Mathf.Max(ReachDrop(leftFoot), ReachDrop(rightFoot)));
+            float desiredDrop = Mathf.Clamp(drop + .004f + bend * .13f +
+                jumpAnticipation * .071f + landing, .004f, .33f);
+            pelvisDrop = Blend(pelvisDrop, desiredDrop, 16f, dt);
+            hips.position -= player.up * pelvisDrop;
+            Vector3 leftCorrection = airborne ? Vector3.zero : SupportReachCorrection(leftFoot);
+            Vector3 rightCorrection = airborne ? Vector3.zero : SupportReachCorrection(rightFoot);
+            Vector3 correctionToReach = leftCorrection.sqrMagnitude > rightCorrection.sqrMagnitude
+                ? leftCorrection : rightCorrection;
+            reachOffset = Vector3.Lerp(reachOffset, Vector3.ClampMagnitude(correctionToReach, .038f),
+                1f - Mathf.Exp(-9f * dt));
+            hips.position += reachOffset;
+
+            // Tilt the whole upper body towards the direction of travel, especially when sprinting.
+            Vector3 lean = player.forward * (forward * gait * 2.6f + run * 19f + bend * 24f +
+                jumpAnticipation * 12f + landing * 64f) + player.right * (side * (gait * 2.8f + run * 5f));
+            Vector3 leanAxis = Vector3.Cross(player.up, lean);
+            Quaternion tilt = leanAxis.sqrMagnitude > .001f ? Quaternion.AngleAxis(lean.magnitude, leanAxis) : Quaternion.identity;
+            Quaternion chestBase = chest.parent.rotation * chestRest;
+            chest.rotation = tilt * Quaternion.AngleAxis(torsoYaw * .34f + armPhase * gait * (5f + run * 8.5f), player.up) * chestBase;
+
+            SolveLegs();
+        }
+
+        private float PlantedLimit(Vector3 travel)
+        {
+            float left = leftFoot.swinging ? float.NegativeInfinity : SupportBoundary(leftFoot, travel);
+            float right = rightFoot.swinging ? float.NegativeInfinity : SupportBoundary(rightFoot, travel);
+            return Mathf.Max(left, right);
+        }
+
+        private float SupportBoundary(Foot foot, Vector3 travel)
+        {
+            Vector3 forward = BootForward(foot.rotation);
+            float across = Mathf.Abs(Vector3.Dot(BootRight(foot.rotation), travel));
+            float along = Vector3.Dot(forward, travel);
+            float sole = .052f * across + (along >= 0f ? .104f : .062f) * Mathf.Abs(along);
+            return Vector3.Dot(foot.position - player.position, travel) + sole;
+        }
+
         private void UpdateFootTargets(Vector3 velocity, Vector3 intent, bool grounded, float dt)
         {
-            if (!grounded || !groundedPose)
+            groundGrace = grounded ? .12f : Mathf.Max(0f, groundGrace - dt);
+            bool nearGround = groundGrace > 0f;
+            if (airborne)
             {
-                groundedPose = grounded;
-                leftFoot.swinging = rightFoot.swinging = false;
-                Plant(leftFoot, -1);
-                Plant(rightFoot, 1);
-                if (!grounded)
+                groundedPose = false;
+                swing = null;
+                stepSide = 0;
+                sideStep = false;
+                movingLastFrame = false;
+                PoseAirFoot(leftFoot, -1, intent, dt);
+                PoseAirFoot(rightFoot, 1, intent, dt);
+                Vector3 spacing = SeparateBoot(leftFoot.position, leftFoot.rotation, rightFoot.position,
+                    rightFoot.rotation, -StanceRight) - leftFoot.position;
+                leftFoot.position += spacing * .5f;
+                rightFoot.position -= spacing * .5f;
+                return;
+            }
+            if (!groundedPose)
+            {
+                groundedPose = true;
+                bool landing = landingStrength > 0f && landingTime < .04f;
+                Foot lead = lastLanded == leftFoot ? rightFoot : leftFoot;
+                Vector3 advance = landing ? Vector3.ClampMagnitude(velocity * .069f, .245f) : Vector3.zero;
+                SetNeutral(leftFoot, -1, advance * (lead == leftFoot ? 1f : -.21f));
+                SetNeutral(rightFoot, 1, advance * (lead == rightFoot ? 1f : -.21f));
+                lastLanded = landing && advance.sqrMagnitude > .004f ? lead : null;
+                doubleSupport = landing ? .05f : 0f;
+            }
+            if (!nearGround) return;
+
+            bool input = intent.sqrMagnitude > .04f;
+            float requestedSide = Vector3.Dot(intent.normalized, player.right);
+            bool directionalIntent = input && Mathf.Abs(requestedSide) > .52f;
+            bool moving = input && (directionalIntent || velocity.sqrMagnitude > .025f);
+            bool starting = moving && !movingLastFrame && lastLanded == null;
+            movingLastFrame = moving;
+            doubleSupport = Mathf.Max(0f, doubleSupport - dt);
+            Vector3 direction = PlanningDirection(velocity, intent);
+            float signedSide = Vector3.Dot(direction, player.right);
+            float backDiagonal = Mathf.Max(0f, -Vector3.Dot(direction, player.forward)) * Mathf.Abs(signedSide) * 2f;
+            int sideInput = directionalIntent ? (requestedSide > 0f ? 1 : -1) : 0;
+            bool lateral = sideInput != 0 && Mathf.Abs(requestedSide) > .92f;
+            if (sideInput != stepSide || lateral != sideStep)
+            {
+                stepSide = sideInput;
+                sideStep = lateral;
+                firstDirectionalStep = sideInput != 0;
+                nextDirectionalFoot = sideInput > 0 ? rightFoot : leftFoot;
+            }
+            Vector3 lateralDirection = player.right * stepSide;
+            float strafe = lateral ? Mathf.InverseLerp(.78f, 1f, Mathf.Abs(signedSide)) : 0f;
+            float reach = Mathf.Lerp(Mathf.Lerp(.157f, .23f, run), .102f, strafe);
+            reach *= Mathf.Lerp(1f, .78f, Mathf.Max(0f, -Vector3.Dot(direction, player.forward)));
+            reach *= Mathf.Lerp(.52f, 1f, gait);
+            float leftTrail = Vector3.Dot(StancePoint(leftFoot.offset) - leftFoot.position, direction);
+            float rightTrail = Vector3.Dot(StancePoint(rightFoot.offset) - rightFoot.position, direction);
+            RollSupport(leftFoot, leftTrail, reach, direction, dt);
+            RollSupport(rightFoot, rightTrail, reach, direction, dt);
+            bool leftExpired = SupportExpired(leftFoot);
+            bool rightExpired = SupportExpired(rightFoot);
+            Vector3 pathCenter = player.position;
+            float frontier = Mathf.Max(Vector3.Dot(leftFoot.position - pathCenter, direction),
+                Vector3.Dot(rightFoot.position - pathCenter, direction));
+            float behind = lateral ? .082f : Mathf.Lerp(Mathf.Lerp(.11f, .212f, run), .079f, backDiagonal);
+            bool turningToNewSupport = moving && !lateral && turnRecovery > 0f && frontier < .09f;
+            bool needsForwardSupport = moving && (frontier < -behind || turningToNewSupport);
+
+            if (swing == null)
+            {
+                bool recover = leftExpired || rightExpired || turningToNewSupport;
+                if ((doubleSupport > 0f && !recover && !needsForwardSupport) || !grounded) return;
+                float leftError = FootError(leftFoot), rightError = FootError(rightFoot);
+                Foot next = leftError > rightError ? leftFoot : rightFoot;
+                if (recover)
                 {
-                    walking = false;
+                    if (leftExpired != rightExpired) next = leftExpired ? leftFoot : rightFoot;
+                    else if (turningToNewSupport) next = leftTrail > rightTrail ? leftFoot : rightFoot;
+                }
+                else if (stepSide != 0)
+                {
+                    next = nextDirectionalFoot;
+                    Vector3 stepDirection = lateral ? lateralDirection : direction;
+                    float trail = Vector3.Dot(StancePoint(next.offset) - next.position, stepDirection);
+                    Foot planted = next == leftFoot ? rightFoot : leftFoot;
+                    float supportAhead = Vector3.Dot(planted.position - pathCenter, stepDirection);
+                    // A lateral pair must not outrun the capsule either. Wait to open the
+                    // next step while the previous crossover is still well ahead.
+                    if (lateral && !firstDirectionalStep && supportAhead > .248f) return;
+                    float atRest = lateral ? -.14f : .028f;
+                    float nextTransfer = Mathf.Max(0f, Vector3.Dot(velocity, stepDirection)) * (lateral ? .06f : .092f);
+                    if (!firstDirectionalStep && !needsForwardSupport && supportAhead > nextTransfer && trail < atRest &&
+                        Mathf.Max(leftError, rightError) < .16f) return;
+                }
+                else if (moving)
+                {
+                    next = leftTrail > rightTrail ? leftFoot : rightFoot;
+                    if (lastLanded == next && Mathf.Abs(leftTrail - rightTrail) < .06f)
+                        next = next == leftFoot ? rightFoot : leftFoot;
+                    float trail = next == leftFoot ? leftTrail : rightTrail;
+                    reach *= Mathf.Lerp(1f, .61f, backDiagonal);
+                    if (!needsForwardSupport && (!starting || Mathf.Abs(signedSide) > .37f) && trail < reach &&
+                        Mathf.Max(leftError, rightError) < .29f) return;
+                }
+                else if (Mathf.Max(leftError, rightError) < .082f)
+                {
+                    lastLanded = null;
                     return;
+                }
+
+                if (!BeginStep(next, velocity, moving ? intent : Vector3.zero, recover) &&
+                    (recover || stepSide == 0 && Mathf.Max(leftError, rightError) > .21f))
+                    BeginStep(next == leftFoot ? rightFoot : leftFoot, velocity, Vector3.zero, true);
+            }
+
+            if (swing == null) return;
+            Foot foot = swing;
+            Foot support = foot == leftFoot ? rightFoot : leftFoot;
+            bool supportExpired = support == leftFoot ? leftExpired : rightExpired;
+            bool turning = turnRate > 65f && moving;
+            bool changedHeading = moving && Vector3.Dot(foot.stepDirection, direction) <
+                (foot.recovering ? .48f : .81f);
+            float landingYaw = Quaternion.LookRotation(BootForward(foot.landingRotation)).eulerAngles.y;
+            bool turnFirst = turning && !foot.recovering &&
+                Mathf.Abs(Mathf.DeltaAngle(landingYaw, player.eulerAngles.y + feetYaw)) > 27f;
+            bool stepBehind = Vector3.Dot(foot.landing - pathCenter, direction) < .055f;
+            if ((foot.progress < .79f || stepBehind && foot.progress < .94f) &&
+                (turnFirst || changedHeading && foot.lastPlan <= 0f))
+                RedirectSwing(foot, support, velocity, intent);
+            bool redirect = supportExpired || needsForwardSupport ||
+                (moving && Vector3.Dot((foot.landing - pathCenter), direction) < -.06f);
+            foot.lastPlan -= dt;
+            if (foot.lastPlan <= 0f && !foot.recovering && (!lateral || turning || redirect) &&
+                foot.progress < (redirect ? .90f : .68f))
+            {
+                foot.lastPlan = .036f;
+                if (FindLanding(foot, support, velocity, moving ? intent : Vector3.zero,
+                    foot.duration * (1f - foot.progress) / foot.swingRate, false,
+                    out Vector3 point, out _, out Vector3 route) &&
+                    (foot.crossingRoute == Vector3.zero || Vector3.Dot(foot.crossingRoute, route) > .65f))
+                {
+                    int planningSide = foot == leftFoot ? -1 : 1;
+                    Vector3 outward = foot.crossingRoute != Vector3.zero ? foot.crossingRoute :
+                        LandingSide(support, planningSide);
+                    if (!moving || supportExpired || Vector3.Dot(foot.stepDirection, direction) <= .95f ||
+                        Vector3.Dot(point - foot.landing, direction) >= -.022f ||
+                        !TryContact(foot, support, planningSide, outward, foot.landing, false, out _, out _))
+                    {
+                        Vector3 target = Vector3.MoveTowards(foot.landing, point, dt * (redirect ? 5.5f : 3.2f));
+                        if (TryContact(foot, support, planningSide, outward, target, false,
+                            out Vector3 valid, out Quaternion validRotation))
+                        {
+                            foot.landing = valid;
+                            foot.landingRotation = validRotation;
+                            foot.clearance = Mathf.Max(foot.clearance, StepClearance(foot.start, valid));
+                        }
+                    }
                 }
             }
 
-            bool input = intent.sqrMagnitude > .0289f;
-            float speed = velocity.magnitude;
-            if (input && !walking) launch = .115f;
-            if (!input) launch = 0f;
-            bool moving = input && (speed > .12f || launch > 0f);
-            bool turning = !input && Mathf.Max(
-                Mathf.Abs(Vector3.SignedAngle(leftFoot.rotation * Vector3.forward, player.forward, Vector3.up)),
-                Mathf.Abs(Vector3.SignedAngle(rightFoot.rotation * Vector3.forward, player.forward, Vector3.up))) > 22f;
-            float leftError = RestError(leftFoot), rightError = RestError(rightFoot);
-            bool settling = !moving && speed < .15f && (leftError > .085f || rightError > .085f);
-            bool active = moving || turning || settling;
-            bool swinging = leftFoot.swinging || rightFoot.swinging;
-            bool starting = active && !walking && !swinging;
-            if (input) travelDirection = intent.normalized;
-            if (starting)
+            float supportExtension = Vector3.Distance(support.limb.Upper.position, support.position);
+            float recovery = Mathf.InverseLerp(support.limb.Reach * .91f, support.limb.Reach * 1.01f, supportExtension);
+            float cadence = supportExpired ? 1.58f : Mathf.Lerp(1f, 1.34f, recovery);
+            if (moving && grounded)
             {
-                float side = Vector3.Dot(travelDirection, player.right);
-                bool rightFirst = moving
-                    ? (Mathf.Abs(side) > .56f ? side > 0f : lastLanded == leftFoot)
-                    : rightError > leftError;
-                locomotionPhase = rightFirst ? .5f : 0f;
+                float supportAhead = SupportBoundary(support, direction);
+                float timeToEdge = supportAhead / Mathf.Max(.5f, Vector3.Dot(velocity, direction));
+                float remaining = foot.duration * (1f - foot.progress);
+                float matchingRate = Mathf.Clamp(remaining / Mathf.Max(.073f, timeToEdge + (lateral ? .091f : .046f)),
+                    1f, lateral ? 1.43f : 1.71f);
+                cadence = Mathf.Max(cadence, matchingRate);
+                if (stepSide != 0 && !lateral)
+                {
+                    float pressure = Mathf.InverseLerp(.155f, -.095f, supportAhead);
+                    cadence = Mathf.Max(cadence, 1f + pressure * Mathf.Lerp(.19f, .72f, run));
+                }
             }
-            if (!active && !swinging)
+            foot.swingRate = Blend(foot.swingRate, cadence, 11f, dt);
+            foot.progress = Mathf.Min(1f, foot.progress + dt * foot.swingRate / foot.duration);
+            float t = Mathf.SmoothStep(0f, 1f, foot.progress);
+            foot.position = SwingPosition(foot, t) +
+                player.up * (Mathf.Sin(Mathf.PI * Mathf.Pow(foot.progress, .84f)) * foot.clearance);
+            float roll = -Mathf.Sin(foot.progress * Mathf.PI) * Mathf.SmoothStep(0f, 1f, foot.progress * 1.6f) *
+                Mathf.Lerp(Mathf.Lerp(10f, 16f, run), 4f, strafe);
+            foot.rotation = Quaternion.Slerp(foot.takeoffRotation, foot.landingRotation, t) * Quaternion.Euler(roll, 0f, 0f);
+            int side = foot == leftFoot ? -1 : 1;
+            GetFootPose(support, out Vector3 supportAnkle, out Quaternion supportFacing);
+            if (foot.crossingRoute != Vector3.zero)
+                foot.position = SeparateBoot(foot.position, foot.rotation, supportAnkle, supportFacing,
+                    foot.crossingRoute, -.45f);
+            else
+                foot.position = SeparateBoot(foot.position, foot.rotation, supportAnkle, supportFacing,
+                    LandingSide(support, side), lateral ? .083f : .09f);
+            if (foot.progress >= 1f)
             {
-                walking = false;
-                return;
+                foot.rotation = foot.landingRotation;
+                foot.swinging = false;
+                foot.crossingRoute = Vector3.zero;
+                lastLanded = foot;
+                swing = null;
+                if (grounded && moving && velocity.sqrMagnitude > .07f)
+                    RecordFootfall(foot, run);
+                doubleSupport = supportExpired || needsForwardSupport ? 0f :
+                    lateral ? .030f : Mathf.Lerp(Mathf.Lerp(.034f, .016f, run), .018f, strafe);
+                if (stepSide != 0 && !lateral &&
+                    SupportBoundary(foot, direction) < Mathf.Max(0f, Vector3.Dot(velocity, direction)) * .09f)
+                    doubleSupport = 0f;
             }
-
-            // The stance lasts longer than the swing, so a foot stays on the ground through a direction change.
-            float swingFraction = Mathf.Lerp(.425f, .475f, run);
-            float lateralMotion = input ? Mathf.Abs(Vector3.Dot(travelDirection, player.right)) : 0f;
-            float backwardMotion = input ? Mathf.Max(0f, -Vector3.Dot(travelDirection, player.forward)) : 0f;
-            float stride = Mathf.Lerp(.49f, .63f, run) * (1f - .31f * lateralMotion - .13f * backwardMotion);
-            float cycles = speed / (2f * stride);
-            if (launch > 0f) cycles = Mathf.Max(cycles, 1.12f);
-            if (turning || settling || !active) cycles = Mathf.Max(cycles, 1.2f);
-            launch = Mathf.Max(0f, launch - dt);
-            locomotionPhase = Mathf.Repeat(locomotionPhase + Mathf.Min(cycles * dt, .16f), 1f);
-            stepCycle = locomotionPhase * Mathf.PI * 2f;
-
-            // Input picks the direction of a new step. Measured speed governs cadence and how far it travels.
-            float newSpeed = input ? Mathf.Min(intent.magnitude, Mathf.Max(speed, intent.magnitude * .56f)) : 0f;
-            Vector3 travel = moving ? travelDirection * newSpeed : Vector3.zero;
-            UpdateFoot(leftFoot, rightFoot, -1, locomotionPhase, swingFraction,
-                moving || turning || settling && leftError > .085f, travel, dt);
-            UpdateFoot(rightFoot, leftFoot, 1, Mathf.Repeat(locomotionPhase + .5f, 1f), swingFraction,
-                moving || turning || settling && rightError > .085f, travel, dt);
-            walking = input || turning || settling;
         }
 
-        private void UpdateFoot(Foot foot, Foot support, int side, float phase, float swingFraction,
-            bool active, Vector3 travel, float dt)
+        private void RedirectSwing(Foot foot, Foot support, Vector3 velocity, Vector3 intent)
         {
-            if (foot.swinging) swingFraction = foot.swingFraction;
-            if (phase >= swingFraction)
+            float remaining = Mathf.Clamp(foot.duration * (1f - foot.progress), .084f, .122f);
+            if (!FindTurningContact(foot, support, velocity, intent, remaining,
+                out Vector3 point, out Quaternion rotation, out Vector3 route)) return;
+
+            // Rebase from the current pose so changing the destination cannot teleport the ankle.
+            foot.start = foot.position;
+            foot.takeoffRotation = foot.rotation;
+            foot.landing = point;
+            foot.landingRotation = rotation;
+            foot.crossingRoute = route;
+            foot.stepDirection = PlanningDirection(velocity, intent);
+            foot.progress = 0f;
+            foot.duration = remaining;
+            foot.lastPlan = .075f;
+            foot.recovering = true;
+            foot.clearance = Mathf.Max(.017f, StepClearance(foot.start, point) - .025f);
+        }
+
+        private bool FindTurningContact(Foot foot, Foot support, Vector3 velocity, Vector3 intent, float duration,
+            out Vector3 point, out Quaternion rotation, out Vector3 route)
+        {
+            int side = foot == leftFoot ? -1 : 1;
+            Vector3 travel = Vector3.Lerp(velocity.normalized, intent.normalized, .69f).normalized;
+            Vector3 neutral = StancePoint(foot.offset);
+            Vector3 lead = velocity * Mathf.Min(.06f, duration * .55f) +
+                travel * Mathf.Lerp(.145f, .34f, run);
+            for (int attempt = 0; attempt < 4; attempt++)
             {
-                if (foot.swinging) Land(foot);
-                return;
+                Vector3 target = neutral + lead * (1f - .19f * attempt) +
+                    StanceRight * side * (attempt > 1 ? .065f : 0f);
+                Vector3 outward = Vector3.ProjectOnPlane(target - support.position, player.up).normalized;
+                if (Vector3.Dot(target - player.position, travel) < -.04f || outward.sqrMagnitude < .25f)
+                    continue;
+                if (!TryContact(foot, support, side, outward, target, true, out point, out rotation))
+                    continue;
+                if (Vector3.Dot(point - player.position, travel) < -.055f) continue;
+                route = outward;
+                return true;
             }
+            point = foot.position;
+            rotation = foot.rotation;
+            route = Vector3.zero;
+            return false;
+        }
 
-            if (!foot.swinging)
+        private void RecordFootfall(Foot foot, float strength)
+        {
+            footfallPosition = foot.position - player.up * foot.offset.y;
+            footfallStrength = .35f + Mathf.Clamp01(strength) * .65f;
+        }
+
+        private static Vector3 SwingPosition(Foot foot, float t)
+        {
+            if (foot.crossingRoute == Vector3.zero) return Vector3.Lerp(foot.start, foot.landing, t);
+            Vector3 delta = foot.landing - foot.start;
+            Vector3 depth = Vector3.Project(delta, foot.crossingRoute);
+            float around = Mathf.SmoothStep(0f, 1f, foot.progress / .53f);
+            float across = Mathf.SmoothStep(0f, 1f, (foot.progress - .12f) / .88f);
+            return foot.start + depth * around + (delta - depth) * across +
+                foot.crossingRoute * (Mathf.Sin(foot.progress * Mathf.PI) * .046f);
+        }
+
+        private static Vector3 PlanningDirection(Vector3 velocity, Vector3 intent)
+        {
+            if (velocity.sqrMagnitude < .025f) return intent.normalized;
+            if (intent.sqrMagnitude < .04f) return velocity.normalized;
+            return Vector3.Lerp(velocity.normalized, intent.normalized, .47f).normalized;
+        }
+
+        private bool BeginStep(Foot foot, Vector3 velocity, Vector3 intent, bool recover)
+        {
+            Foot support = foot == leftFoot ? rightFoot : leftFoot;
+            float lateral = Vector3.Dot(intent.normalized, player.right);
+            float strafe = Mathf.InverseLerp(.70f, 1f, Mathf.Abs(lateral));
+            float walkSwing = stepSide != 0 && !sideStep ? .233f : .258f;
+            float duration = recover ? .154f : Mathf.Lerp(Mathf.Lerp(walkSwing, .145f, run), .251f, strafe);
+            if (sideStep && !recover && intent.sqrMagnitude > .04f)
+                duration = firstDirectionalStep ? .275f : .305f;
+            if (intent.sqrMagnitude < .04f && Quaternion.Angle(foot.rotation,
+                GroundRotation(Vector3.up, foot == leftFoot ? -1 : 1)) > 24f)
+                duration = Mathf.Min(duration, .18f);
+            bool turning = recover && intent.sqrMagnitude > .04f && (turnRecovery > 0f ||
+                Mathf.Abs(Mathf.DeltaAngle(BootHeading(foot, foot == leftFoot ? -1 : 1), player.eulerAngles.y)) > 30f);
+            if (!(turning && FindTurningContact(foot, support, velocity, intent, duration,
+                    out Vector3 point, out Quaternion rotation, out Vector3 route)) &&
+                !FindLanding(foot, support, velocity, intent, duration, recover, out point, out rotation, out route))
+                return false;
+            duration *= Mathf.Lerp(1f, .66f, Mathf.InverseLerp(.045f, .24f, Mathf.Abs(point.y - foot.position.y)));
+            float minDistance = firstDirectionalStep ? .013f : .025f;
+            if (Vector3.Distance(foot.position, point) < minDistance &&
+                Quaternion.Angle(rotation, foot.rotation) < 13f) return false;
+            GetFootPose(foot, out foot.start, out foot.takeoffRotation);
+            foot.heelLift = 0f;
+            foot.landing = point;
+            foot.landingRotation = rotation;
+            foot.crossingRoute = route;
+            foot.stepDirection = PlanningDirection(velocity, intent);
+            foot.progress = 0f;
+            foot.duration = duration;
+            foot.swingRate = 1f;
+            foot.lastPlan = .044f;
+            foot.recovering = recover;
+            foot.openingFromRest = stepSide == 0 ? lastLanded == null :
+                firstDirectionalStep && foot == nextDirectionalFoot;
+            foot.clearance = StepClearance(foot.start, point);
+            foot.swinging = true;
+            swing = foot;
+            if (stepSide != 0 && foot == nextDirectionalFoot)
             {
-                if (!active || phase > .13f || support.swinging) return;
-                foot.swinging = true;
-                foot.swingFraction = swingFraction;
-                foot.start = foot.position;
-                foot.takeoffRotation = foot.rotation;
-                FindLanding(foot, support, side, travel, out foot.landing, out foot.landingRotation);
+                nextDirectionalFoot = support;
+                firstDirectionalStep = false;
             }
+            return true;
+        }
 
-            float progress = phase / swingFraction;
-            if (progress < .72f)
+        private bool FindLanding(Foot foot, Foot support, Vector3 velocity, Vector3 intent, float duration, bool recover,
+            out Vector3 point, out Quaternion rotation, out Vector3 route)
+        {
+            int side = foot == leftFoot ? -1 : 1;
+            Vector3 travel = intent.sqrMagnitude > .04f ? PlanningDirection(velocity, intent) : Vector3.zero;
+            float speed = Mathf.Max(0f, Vector3.Dot(velocity, travel));
+            float lateral = Vector3.Dot(travel, player.right);
+            float forward = Vector3.Dot(travel, player.forward);
+            float strafe = sideStep ? Mathf.InverseLerp(.80f, .97f, Mathf.Abs(lateral)) : 0f;
+            bool follows = side != stepSide;
+            bool firstOpening = foot.swinging ? foot.openingFromRest :
+                stepSide == 0 ? lastLanded == null : firstDirectionalStep;
+            bool diagonal = stepSide != 0 && !sideStep && intent.sqrMagnitude > .04f && !recover;
+            route = Vector3.zero;
+            if (sideStep && intent.sqrMagnitude > .04f && !recover &&
+                FindCrossingContact(foot, support, side, follows, firstOpening, out point, out rotation, out route))
+                return true;
+            Vector3 nominal = StancePoint(foot.offset);
+            if (sideStep) nominal += player.forward * (follows ? -.071f : .024f);
+            float placement = Mathf.Lerp(.235f, .445f, run) * Mathf.Lerp(.38f, 1f, gait);
+            placement *= Mathf.Lerp(1f, .92f, Mathf.Max(0f, -forward));
+            placement = Mathf.Lerp(placement, follows ? .09f : .215f, strafe);
+            if (diagonal)
+                placement = Mathf.Max(placement, follows ? Mathf.Lerp(.353f, .487f, run) : Mathf.Lerp(.318f, .457f, run));
+            float horizon = recover ? duration * .62f : duration + .016f;
+            if (stepSide == 0 && firstOpening && !recover)
             {
-                FindLanding(foot, support, side, travel, out Vector3 point, out Quaternion angle);
-                foot.landing = Vector3.MoveTowards(foot.landing, point, dt * 3.2f);
-                foot.landingRotation = Quaternion.RotateTowards(foot.landingRotation, angle, dt * 260f);
+                // Predict acceleration over the first swing before there is a planted stride
+                // to follow. Otherwise the first foot lands under the starting position.
+                float requestedSpeed = Mathf.Max(0f, Vector3.Dot(intent, travel));
+                speed = Mathf.Max(speed, Mathf.Lerp(speed, requestedSpeed, .62f));
             }
+            Vector3 lead = travel * (speed * horizon + placement * (recover ? .68f : 1f));
+            Vector3 outward = LandingSide(support, side);
+            float supportLead = Vector3.Dot(support.position - player.position, travel);
 
-            float t = Mathf.SmoothStep(0f, 1f, progress);
-            float lift = Mathf.Sin(Mathf.PI * progress);
-            float clearance = Mathf.Lerp(.055f, .092f, run) + Mathf.Min(.065f, Mathf.Abs(foot.landing.y - foot.start.y) * .42f);
-            foot.position = Vector3.Lerp(foot.start, foot.landing, t) + Vector3.up * (lift * clearance);
-            float direction = Vector3.Dot(poseDirection, player.forward);
-            float roll = Mathf.Sin(progress * Mathf.PI * 2f) * Mathf.Lerp(8f, 12f, run) * direction;
-            foot.rotation = Quaternion.Slerp(foot.takeoffRotation, foot.landingRotation, t) *
-                Quaternion.AngleAxis(roll, Vector3.right);
+            for (int candidate = 0; candidate < 6; candidate++)
+            {
+                Vector3 target = nominal + lead * Mathf.Clamp01(1f - candidate * .27f);
+                if (candidate >= 4)
+                    target = StancePoint(foot.offset) + outward * (candidate == 4 ? .09f : .03f)
+                        - player.forward * (candidate == 5 ? .13f : 0f);
+                if (strafe > 0f && candidate < 4)
+                {
+                    Vector3 sideAxis = player.right * stepSide;
+                    float gap = Vector3.Dot(target - support.position, sideAxis);
+                    float open = firstOpening ? .352f : supportLead < -.15f ? .585f : .515f;
+                    float desiredGap = follows ? Mathf.Min(gap, -.134f) : Mathf.Min(gap, open);
+                    target += sideAxis * (desiredGap - gap);
+                    if (follows && candidate < 2)
+                    {
+                        float foreGap = Vector3.Dot(target - support.position, player.forward);
+                        target += player.forward * (Mathf.Clamp(foreGap, -.14f, -.066f) - foreGap);
+                    }
+                }
+                else if (diagonal && candidate < 3)
+                {
+                    // In a diagonal gait either shoe passes the last plant along the travel
+                    // axis while still landing on its own side of the body.
+                    float gap = Vector3.Dot(target - support.position, travel);
+                    float maxGap = follows ? Mathf.Lerp(.545f, .71f, run) :
+                        firstOpening ? Mathf.Lerp(.474f, .58f, run) : Mathf.Lerp(.575f, .77f, run);
+                    float minGap = follows ? .198f : .10f;
+                    target += travel * (Mathf.Clamp(gap, minGap, maxGap) - gap);
+                }
+                float foreSpan = Vector3.Dot(target - support.position, travel);
+                target -= travel * Mathf.Max(0f, foreSpan - Mathf.Lerp(.75f, .85f, run));
+                if (!TryContact(foot, support, side, outward, target, recover, out point, out rotation)) continue;
+                return true;
+            }
+            point = foot.position;
+            rotation = foot.rotation;
+            return false;
         }
 
-        private void FindLanding(Foot foot, Foot support, int side, Vector3 travel, out Vector3 point, out Quaternion rotation)
+        private bool FindCrossingContact(Foot foot, Foot support, int side, bool crosses, bool firstOpening,
+            out Vector3 point, out Quaternion rotation, out Vector3 route)
         {
-            Vector3 lead = Vector3.ClampMagnitude(travel * Mathf.Lerp(.145f, .132f, run), .34f);
-            float strafe = Mathf.Abs(Vector3.Dot(travelDirection, player.right));
-            lead -= Vector3.Project(lead, StanceRight) * (strafe * .28f);
-            Vector3 nominal = StancePoint(foot.offset) + lead;
-            float gap = Vector3.Dot(nominal - support.position, StanceRight) * side;
-            float lateral = Vector3.Dot(travel, StanceRight);
-            float maxGap = strafe > .72f && travel.sqrMagnitude > .1f ? Mathf.Lerp(.50f, .56f, run) : float.PositiveInfinity;
-            lead += StanceRight * (side * (Mathf.Clamp(gap, .15f, maxGap) - gap));
-            point = GroundGoal(foot, lead, out Vector3 normal);
-            float toeYaw = Mathf.Clamp(lateral * 3.5f, -8f, 8f);
-            rotation = GroundRotation(normal, side) * Quaternion.AngleAxis(toeYaw, Vector3.up);
+            Vector3 axis = player.right * stepSide;
+            Vector3 forward = player.forward;
+            float ahead = Vector3.Dot(player.position - support.position, axis);
+            float advance = crosses ? Mathf.Clamp(ahead + .281f, .219f, .319f) :
+                firstOpening ? .453f : Mathf.Clamp(ahead + .380f, .385f, .487f);
+            route = crosses ? forward : -forward;
+            // Cross in front of the planted shoe and let the opening step go around its heel.
+            // The opening uses the outer lane so it can leave the neutral stance cleanly.
+            float depth = crosses ? .168f : -.168f;
+            Vector3 midline = player.TransformPoint(new Vector3(0f, 0f, (leftFoot.offset.z + rightFoot.offset.z) * .5f));
+            Vector3 outward = firstOpening && !crosses ? LandingSide(support, side) : route;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                float lane = depth * (1f + .12f * attempt);
+                Vector3 target = support.position + axis * (advance - .025f * attempt);
+                target += forward * (lane - Vector3.Dot(target - midline, forward));
+                if (!TryContact(foot, support, side, outward, target, false, out point, out rotation)) continue;
+                if (Vector3.Dot(point - support.position, axis) < (crosses ? .072f : .18f)) continue;
+                if (Mathf.Abs(Vector3.Dot(point - midline, forward)) > Mathf.Abs(lane) + .032f) continue;
+                if (firstOpening && !crosses) route = Vector3.zero;
+                return true;
+            }
+            point = foot.position;
+            rotation = foot.rotation;
+            route = Vector3.zero;
+            return false;
         }
 
-        private float RestError(Foot foot)
+        private Vector3 LandingSide(Foot support, int side)
         {
-            Vector3 error = foot.position - StancePoint(foot.offset);
-            return Mathf.Abs(Vector3.Dot(error, StanceRight)) +
-                Mathf.Abs(Vector3.Dot(error, StanceForward)) * .4f;
+            Vector3 plantedRight = BootRight(support.rotation);
+            Vector3 right = Vector3.RotateTowards(plantedRight, StanceRight, 21f * Mathf.Deg2Rad, 0f);
+            return right * side;
         }
 
-        private float LateralSupport()
+        private bool TryContact(Foot foot, Foot support, int side, Vector3 outward, Vector3 target, bool recover,
+            out Vector3 point, out Quaternion rotation)
         {
-            float left = leftFoot.swinging ? 0f : Vector3.Dot(leftFoot.position - StancePoint(leftFoot.offset), StanceRight);
-            float right = rightFoot.swinging ? 0f : Vector3.Dot(rightFoot.position - StancePoint(rightFoot.offset), StanceRight);
-            float offset = Mathf.Abs(left) > Mathf.Abs(right) ? left : right;
-            return Mathf.Sign(offset) * Mathf.Clamp((Mathf.Abs(offset) - .16f) * .8f, 0f, .13f);
+            float lane = sideStep ? .083f : .09f;
+            rotation = GroundRotation(Vector3.up, side);
+            target = SeparateBoot(target, rotation, support.position, support.rotation, outward, lane);
+            if (!ProbeGround(target, foot.offset.y, out point, out Vector3 normal)) return false;
+            float height = point.y - capsule.bounds.min.y - foot.offset.y;
+            if (height > (recover ? .18f : .298f) || height < -.32f || AnkleBlocked(point)) return false;
+
+            rotation = GroundRotation(normal, side);
+            Vector3 toeAxis = BootForward(rotation);
+            if (!ProbeGround(point + toeAxis * .103f, foot.offset.y, out Vector3 front, out _) ||
+                !ProbeGround(point - toeAxis * .067f, foot.offset.y, out Vector3 back, out _) ||
+                Mathf.Abs(front.y - point.y) > .10f || Mathf.Abs(back.y - point.y) > .10f)
+                return false;
+            Vector3 safe = SeparateBoot(point, rotation, support.position, support.rotation, outward, lane);
+            return (safe - point).sqrMagnitude <= .0001f;
         }
 
-        private float DropForFoot(Foot foot)
+        private void RollSupport(Foot foot, float trail, float release, Vector3 direction, float dt)
         {
-            Vector3 hip = StancePoint(foot.hipOffset) + StanceRight * weightShift;
-            Vector3 reach = hip - foot.position;
-            float horizontal = new Vector2(reach.x, reach.z).sqrMagnitude;
-            float leg = foot.limb.Reach - .026f;
-            return reach.y - Mathf.Sqrt(Mathf.Max(0f, leg * leg - horizontal));
+            if (foot.swinging) return;
+            float push = Mathf.Clamp01(Vector3.Dot(foot.rotation * Vector3.forward, direction));
+            float lift = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(release * .51f, release, trail)) *
+                push * Mathf.Lerp(16f, 26f, run);
+            foot.heelLift = Blend(foot.heelLift, lift, 24f, dt);
         }
 
-        private void Land(Foot foot)
+        private void GetFootPose(Foot foot, out Vector3 ankle, out Quaternion rotation)
         {
-            foot.position = foot.landing;
-            foot.rotation = foot.landingRotation;
+            Vector3 toe = new(0f, -foot.offset.y, .119f);
+            rotation = foot.rotation * Quaternion.Euler(foot.heelLift, 0f, 0f);
+            ankle = foot.position + foot.rotation * toe - rotation * toe;
+        }
+
+        private void SolveLegs()
+        {
+            GetFootPose(leftFoot, out Vector3 leftAnkle, out Quaternion leftRotation);
+            GetFootPose(rightFoot, out Vector3 rightAnkle, out Quaternion rightRotation);
+            Quaternion heading = Quaternion.Euler(0f, bodyYaw, 0f);
+            Vector3 right = heading * Vector3.right;
+            Vector3 forward = heading * Vector3.forward;
+            Vector3 split = rightAnkle - leftAnkle;
+            float closeness = Mathf.InverseLerp(.21f, .03f, Vector3.Dot(split, right));
+            float foreAft = Mathf.InverseLerp(.13f, .28f, Mathf.Abs(Vector3.Dot(split, forward)));
+            // The ankles pass each other in depth. Keep the knees in their own lanes
+            // so the pants and shins do not pass through one another at mid-stance.
+            float width = .055f + closeness * foreAft * (sideStep ? .92f : .52f);
+            SolveLeg(leftFoot.limb, leftAnkle, leftRotation, forward, right, -width);
+            SolveLeg(rightFoot.limb, rightAnkle, rightRotation, forward, right, width);
+        }
+
+        private void SolveLeg(ProceduralLimb leg, Vector3 ankle, Quaternion rotation,
+            Vector3 forward, Vector3 right, float kneeLane)
+        {
+            Vector3 delta = ankle - leg.Upper.position;
+            float down = Mathf.Max(.19f, -Vector3.Dot(delta, player.up));
+            float lateral = Mathf.Clamp(Vector3.Dot(delta, right), -down * .73f, down * .73f);
+            float lengthwise = Mathf.Clamp(Vector3.Dot(delta, forward), -down * .83f, down * .95f);
+            Vector3 legalTarget = leg.Upper.position + lateral * right + lengthwise * forward - down * player.up;
+            Vector3 bootForward = BootForward(rotation);
+            float twist = Vector3.SignedAngle(forward, bootForward, player.up);
+            float yaw = Mathf.Clamp(twist, -AnkleYawLimit, AnkleYawLimit);
+            rotation = Quaternion.AngleAxis(yaw - twist, player.up) * rotation;
+            Quaternion flatBoot = Quaternion.LookRotation(Quaternion.AngleAxis(yaw, player.up) * forward);
+            rotation = Quaternion.RotateTowards(flatBoot, rotation, 36f);
+            Vector3 kneeDirection = Quaternion.AngleAxis(yaw * .36f, player.up) * forward + right * kneeLane;
+            leg.Solve(legalTarget, kneeDirection, rotation);
+        }
+
+        private void PoseAirFoot(Foot foot, int side, Vector3 intent, float dt)
+        {
+            float tuck = Mathf.SmoothStep(0f, 1f, airborneTime / .15f) *
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-3.4f, .8f, verticalSpeed));
+            float moving = Mathf.Clamp01(intent.magnitude);
+            float stagger = side * (lastLanded == rightFoot ? -1f : 1f) * moving;
+            Vector3 target = StancePoint(foot.offset) + player.up * (.014f + tuck * (.082f + stagger * .028f)) +
+                StanceForward * (tuck * .039f + stagger * (.046f + run * .07f));
+            foot.position = Vector3.Lerp(foot.position + bodyDisplacement, target, 1f - Mathf.Exp(-19f * dt));
+            foot.rotation = Quaternion.Slerp(foot.rotation, GroundRotation(Vector3.up, side) *
+                Quaternion.Euler(4f + tuck * 11f, 0f, 0f), 1f - Mathf.Exp(-16f * dt));
             foot.swinging = false;
-            lastLanded = foot;
+            foot.crossingRoute = Vector3.zero;
+            foot.heelLift = 0f;
         }
 
-        private void Plant(Foot foot, int side)
+        private bool AnkleBlocked(Vector3 point)
         {
-            foot.position = GroundGoal(foot, Vector3.zero, out Vector3 normal);
+            int count = Physics.OverlapSphereNonAlloc(point, .072f, ankleHits,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (!ankleHits[i].transform.IsChildOf(player)) return true;
+            return false;
+        }
+
+        private float StepClearance(Vector3 from, Vector3 to)
+        {
+            float lift = Mathf.Lerp(.034f, .074f, run) + Mathf.Max(0f, to.y - from.y) * .31f;
+            for (int i = 1; i <= 2; i++)
+            {
+                Vector3 sample = Vector3.Lerp(from, to, i / 3f);
+                if (ProbeGround(sample, leftFoot.offset.y, out Vector3 surface, out _))
+                    lift = Mathf.Max(lift, surface.y - sample.y + .038f);
+            }
+            return Mathf.Clamp(lift, .034f, .27f);
+        }
+
+        private float FootError(Foot foot)
+        {
+            Vector3 delta = foot.position - StancePoint(foot.offset);
+            float turn = Quaternion.Angle(foot.rotation, GroundRotation(Vector3.up, foot == leftFoot ? -1 : 1));
+            return Vector3.ProjectOnPlane(delta, player.up).magnitude + Mathf.Max(0f, turn - 17f) * .004f;
+        }
+
+        private float ReachDrop(Foot foot)
+        {
+            if (foot.swinging) return 0f;
+            GetFootPose(foot, out Vector3 ankle, out _);
+            Vector3 delta = foot.limb.Upper.position - ankle;
+            float horizontal = new Vector2(delta.x, delta.z).sqrMagnitude;
+            float reach = foot.limb.Reach - .008f;
+            return delta.y - Mathf.Sqrt(Mathf.Max(0f, reach * reach - horizontal));
+        }
+
+        private bool SupportExpired(Foot foot)
+        {
+            if (foot.swinging) return false;
+            Vector3 offset = foot.position - StancePoint(foot.offset);
+            float groundGap = foot.position.y - foot.offset.y - capsule.bounds.min.y;
+            float planar = new Vector2(offset.x, offset.z).magnitude;
+            float lateral = Mathf.Abs(Vector3.Dot(offset, StanceRight));
+            float forward = Mathf.Abs(Vector3.Dot(offset, StanceForward));
+            int side = foot == leftFoot ? -1 : 1;
+            float turn = Mathf.Abs(Mathf.DeltaAngle(BootHeading(foot, side), player.eulerAngles.y + feetYaw));
+            float bodyTurn = Mathf.Abs(Mathf.DeltaAngle(BootHeading(foot, side), bodyYaw));
+            return turn > Mathf.Lerp(44f, 29f, Mathf.InverseLerp(40f, 185f, turnRate)) ||
+                bodyTurn > 33f || lateral > (sideStep ? .53f : .43f) ||
+                forward > Mathf.Lerp(.72f, .86f, run) ||
+                groundGap > .24f && planar > .14f ||
+                groundGap > .145f && planar > .24f && bodyDisplacement.y < -.005f;
+        }
+
+        private Vector3 SupportReachCorrection(Foot foot)
+        {
+            if (foot.swinging) return Vector3.zero;
+            GetFootPose(foot, out Vector3 ankle, out _);
+            Vector3 delta = ankle - foot.limb.Upper.position;
+            float reach = foot.limb.Reach - .008f;
+            if (delta.sqrMagnitude <= reach * reach) return Vector3.zero;
+            Vector3 planar = Vector3.ProjectOnPlane(delta, player.up);
+            float height = Vector3.Dot(delta, player.up);
+            float available = Mathf.Sqrt(Mathf.Max(0f, reach * reach - height * height));
+            return planar.normalized * Mathf.Max(0f, planar.magnitude - available);
+        }
+
+        private void SetNeutral(Foot foot, int side, Vector3 lead)
+        {
+            Vector3 rest = StancePoint(foot.offset);
+            Vector3 nominal = rest + lead;
+            if (!ProbeGround(nominal, foot.offset.y, out foot.position, out Vector3 normal))
+            {
+                if (!ProbeGround(rest, foot.offset.y, out foot.position, out normal))
+                    foot.position = rest;
+            }
             foot.rotation = GroundRotation(normal, side);
+            foot.swinging = false;
+            foot.crossingRoute = Vector3.zero;
+            foot.heelLift = 0f;
         }
 
         private Quaternion GroundRotation(Vector3 normal, int side) =>
             Quaternion.LookRotation(Vector3.ProjectOnPlane(StanceForward, normal), normal) *
-            Quaternion.AngleAxis(side * 5f, Vector3.up);
+            Quaternion.AngleAxis(side * ToeOut, Vector3.up);
+
+        private static float LimitHeading(float reference, float target, float limit) =>
+            reference + Mathf.Clamp(Mathf.DeltaAngle(reference, target), -limit, limit);
+
+        private static float BootHeading(Foot foot, int side) =>
+            Quaternion.LookRotation(BootForward(foot.rotation)).eulerAngles.y - side * ToeOut;
+
+        private static Vector3 BootForward(Quaternion rotation) =>
+            Vector3.ProjectOnPlane(rotation * Vector3.forward, Vector3.up).normalized;
+
+        private static Vector3 BootRight(Quaternion rotation) => Vector3.Cross(Vector3.up, BootForward(rotation));
+
+        private static Vector3 SeparateBoot(Vector3 position, Quaternion rotation, Vector3 support,
+            Quaternion supportRotation, Vector3 outward, float width = .101f)
+        {
+            Vector3 forward = BootForward(rotation);
+            Vector3 right = Vector3.Cross(Vector3.up, forward);
+            Vector3 otherForward = BootForward(supportRotation);
+            Vector3 otherRight = Vector3.Cross(Vector3.up, otherForward);
+            Vector3 centerDelta = position - support + (forward - otherForward) * BootCenter;
+            // Keep the ankles in order when the player turns. The oriented footprints also protect the toes.
+            float lane = Mathf.Max(0f, width - Vector3.Dot(position - support, outward));
+            if (Mathf.Abs(position.y - support.y) > .185f) return position + outward * lane;
+            centerDelta += outward * lane;
+            float ClearanceAlong(Vector3 axis)
+            {
+                float extent = BootHalfWidth * (Mathf.Abs(Vector3.Dot(right, axis)) +
+                    Mathf.Abs(Vector3.Dot(otherRight, axis))) + BootHalfLength *
+                    (Mathf.Abs(Vector3.Dot(forward, axis)) + Mathf.Abs(Vector3.Dot(otherForward, axis))) + .004f;
+                float separation = Vector3.Dot(centerDelta, axis);
+                if (Mathf.Abs(separation) >= extent) return 0f;
+                float speed = Vector3.Dot(outward, axis);
+                if (Mathf.Abs(speed) < .001f) return float.PositiveInfinity;
+                return (extent - separation * Mathf.Sign(speed)) / Mathf.Abs(speed);
+            }
+            float move = Mathf.Min(Mathf.Min(ClearanceAlong(right), ClearanceAlong(forward)),
+                Mathf.Min(ClearanceAlong(otherRight), ClearanceAlong(otherForward)));
+            return position + outward * (lane + move);
+        }
 
         private Vector3 StanceRight => player.TransformDirection(stanceRotation * Vector3.right);
         private Vector3 StanceForward => player.TransformDirection(stanceRotation * Vector3.forward);
-        private Vector3 StancePoint(Vector3 offset) => player.TransformPoint(ModelOffset + stanceRotation * (offset - ModelOffset));
+        private Vector3 StancePoint(Vector3 offset) => player.TransformPoint(stanceRotation * offset);
 
-        private Vector3 GroundGoal(Foot foot, Vector3 lead, out Vector3 normal)
+        private bool ProbeGround(Vector3 ankle, float ankleHeight, out Vector3 point, out Vector3 normal)
         {
-            Vector3 ankle = StancePoint(foot.offset) + lead;
             float sole = capsule.bounds.min.y;
-            Vector3 origin = new(ankle.x, sole + .46f, ankle.z);
-            int count = Physics.RaycastNonAlloc(origin, Vector3.down, groundHits, .83f,
+            Vector3 origin = new(ankle.x, Mathf.Max(sole + .37f, ankle.y + .25f), ankle.z);
+            int count = Physics.RaycastNonAlloc(origin, Vector3.down, groundHits, origin.y - sole + .43f,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-            float height = sole;
             float closest = float.PositiveInfinity;
             normal = Vector3.up;
+            point = new Vector3(ankle.x, sole + ankleHeight, ankle.z);
             for (int i = 0; i < count; i++)
             {
                 RaycastHit hit = groundHits[i];
-                if (hit.collider.transform.IsChildOf(player) || hit.normal.y < .58f || hit.distance >= closest) continue;
-                height = hit.point.y;
+                if (hit.collider.transform.IsChildOf(player) || hit.normal.y < .62f || hit.distance >= closest) continue;
+                point.y = hit.point.y + ankleHeight;
                 normal = hit.normal;
                 closest = hit.distance;
             }
-            return new Vector3(ankle.x, height + foot.offset.y, ankle.z);
+            return !float.IsPositiveInfinity(closest);
         }
 
         private void PoseHand(Hand hand, int side, bool holding, bool reaching, Vector3 target, float dt,
             bool followingProp = false, bool committed = false)
         {
             bool right = side > 0;
-            float wave = Mathf.Sin(stepCycle) * side * gait;
-            Vector3 rest = player.TransformPoint(new Vector3(side * .25f,
-                .91f + Mathf.Max(0f, wave) * (.038f + run * .077f), -.13f + wave * (.10f + run * .055f)));
+            float wave = armPhase * side * gait;
+            Transform shoulder = hand.limb.Upper;
+            Quaternion torsoFrame = chest.rotation * chestFacing;
+            Vector3 front = torsoFrame * Vector3.forward;
+            Vector3 torsoUp = torsoFrame * Vector3.up;
+            Vector3 outward = torsoFrame * (Vector3.right * side);
+            float upperSwing = (wave * Mathf.Lerp(28f, 58f, run) - run * 12f) * Mathf.Deg2Rad;
+            float lowerSwing = upperSwing + Mathf.Lerp(9f, 82f, run) * Mathf.Deg2Rad;
+            Vector3 upperDirection = (-torsoUp * Mathf.Cos(upperSwing) + front * Mathf.Sin(upperSwing) +
+                outward * Mathf.Lerp(.13f, .075f, run)).normalized;
+            Vector3 lowerDirection = (-torsoUp * Mathf.Cos(lowerSwing) + front * Mathf.Sin(lowerSwing) +
+                outward * Mathf.Lerp(.15f, .085f, run)).normalized;
+            Vector3 rest = shoulder.position + upperDirection * hand.limb.UpperLength +
+                lowerDirection * hand.limb.LowerLength;
+            rest += (player.up * .075f + outward * .065f + StanceForward * .075f) * airWeight;
+            rest -= StanceForward * (jumpAnticipation * .105f);
             float lookDown = DownwardView();
-            Vector3 lowCarry = player.TransformPoint(new Vector3(side * .26f, 1.02f + wave * .025f, .13f + wave * .054f));
+            Vector3 lowCarry = hips.position + outward * .27f + player.up * (.20f + wave * .025f) +
+                front * (.28f + wave * .054f);
             Vector3 goal = holding ? lowCarry : rest;
-            Vector3 relaxedDirection = player.forward * (.15f + wave * .17f) - player.up;
+            Vector3 relaxedDirection = lowerDirection;
             Vector3 palmDirection = holding ? player.forward - player.up * .24f : relaxedDirection;
-            Vector3 backOfHand = holding ? player.up : player.right * side;
+            Vector3 backOfHand = holding ? player.up : outward;
             float curl = holding ? .82f : .31f;
             if (right)
             {
+                if (propHoldWeight > .001f)
+                {
+                    Vector3 carryForward = Vector3.RotateTowards(player.forward, camera.forward,
+                        18f * Mathf.Deg2Rad, 0f);
+                    Quaternion carryFrame = Quaternion.LookRotation(carryForward, player.up);
+                    Vector3 carryGoal = thirdPerson
+                        ? lowCarry + torsoUp * .13f
+                        : camera.position + carryFrame * new Vector3(.21f, -.215f, .265f);
+                    goal = Vector3.Lerp(goal, carryGoal, propHoldWeight);
+                    palmDirection = Vector3.Slerp(palmDirection, player.forward - player.up * .18f, propHoldWeight);
+                    backOfHand = Vector3.Slerp(backOfHand, player.up, propHoldWeight);
+                }
                 reachWeight = Blend(reachWeight, reaching ? 1f : 0f, reaching ? 13f : 10f, dt);
                 if (reaching)
                 {
                     Vector3 direction = (target - hand.limb.Upper.position).normalized;
-                    if (followingProp) direction = (propContact.position - target + camera.forward * .05f).normalized;
-                    Vector3 wrist = target - direction * (committed || followingProp ? .075f : .115f);
+                    if (followingProp) direction = propContact.forward;
+                    Vector3 wrist = followingProp ? target : target - direction * (committed ? .075f : .115f);
                     Vector3 near = camera.TransformPoint(new Vector3(.19f, -.035f, .40f));
                     if (!thirdPerson && !followingProp && lookDown < .999f)
                     {
@@ -470,16 +1163,18 @@ namespace EcoElectry.Unity.Player
                 {
                     goal = Vector3.Lerp(goal, handTarget, weight);
                     palmDirection = Vector3.Slerp(palmDirection, handDirection, weight);
-                    backOfHand = Vector3.Slerp(backOfHand, camera.up, weight);
+                    backOfHand = Vector3.Slerp(backOfHand, followingProp ? propContact.up : camera.up, weight);
                 }
-                grip = Blend(grip, holding || followingProp || committed && Time.time >= contactTime - .035f ? .88f :
+                grip = Blend(grip, holding || propHoldWeight > .45f || followingProp ||
+                    committed && Time.time >= contactTime - .035f ? .88f :
                     Mathf.Lerp(.31f, .14f, reachWeight), 18f, dt);
                 curl = grip;
             }
-            Vector3 relaxedElbow = player.right * side * .15f - player.up * .14f - player.forward * .82f;
-            Vector3 raisedElbow = player.right * side * .38f - player.up * .83f - player.forward * .10f;
-            float elbowBlend = holding ? .6f : right ? reachWeight : 0f;
+            Vector3 relaxedElbow = upperDirection;
+            Vector3 raisedElbow = outward * .49f - player.up * .83f - front * .10f;
+            float elbowBlend = holding ? .6f : right ? Mathf.Max(reachWeight, propHoldWeight * .65f) : 0f;
             Vector3 elbow = Vector3.Slerp(relaxedElbow, raisedElbow, elbowBlend);
+            KeepArmOutside(hand.limb, side, torsoFrame, palmDirection, elbowBlend, ref goal, ref elbow);
             hand.limb.Solve(goal, elbow, HandFrame(palmDirection, backOfHand));
             for (int i = 0; i < hand.fingers.Length; i++)
             {
@@ -489,17 +1184,86 @@ namespace EcoElectry.Unity.Player
             }
         }
 
+        private void KeepArmOutside(ProceduralLimb limb, int side, Quaternion frame, Vector3 palm, float reach,
+            ref Vector3 wrist, ref Vector3 elbow)
+        {
+            Vector3 outward = frame * (Vector3.right * side);
+            Vector3 forward = frame * Vector3.forward;
+            Vector3 up = frame * Vector3.up;
+            Vector3 palmDirection = palm.normalized;
+            Vector3 fromChest = wrist - chest.position;
+            float across = Mathf.InverseLerp(.12f, -.18f, Vector3.Dot(fromChest, outward));
+            if (reach > .01f && across > 0f)
+            {
+                // Put the wrist ahead of the coat before sweeping the forearm across the chest.
+                float frontClearance = Mathf.Lerp(.19f, .44f, across);
+                wrist += forward * Mathf.Max(0f, frontClearance - Vector3.Dot(fromChest, forward));
+            }
+            for (int pass = 0; pass < 5; pass++)
+            {
+                limb.Predict(wrist, elbow, out Vector3 joint, out Vector3 tip);
+                float elbowOverlap = ArmOverlap(joint, .060f, outward, forward, up);
+                float nearElbow = ArmOverlap(Vector3.Lerp(joint, tip, .24f), .052f, outward, forward, up);
+                float nearWrist = ArmOverlap(Vector3.Lerp(joint, tip, .72f), .050f, outward, forward, up);
+                float lowerArmOverlap = Mathf.Max(nearElbow, nearWrist);
+                float palmOverlap = ArmOverlap(tip + palmDirection * .038f, .071f, outward, forward, up);
+                float fingerOverlap = ArmOverlap(tip + palmDirection * .094f, .061f, outward, forward, up);
+                float handOverlap = Mathf.Max(palmOverlap, fingerOverlap);
+                float armOverlap = Mathf.Max(elbowOverlap, lowerArmOverlap);
+                if (Mathf.Max(armOverlap, handOverlap) < .001f) break;
+                // Reach around the front edge of the jacket. The free swing stays alongside the thigh.
+                float frontBias = reach * Mathf.InverseLerp(.03f, .21f, Vector3.Dot(tip - chest.position, forward));
+                wrist += Vector3.Lerp(outward, forward, frontBias) * Mathf.Min(.12f, handOverlap * 1.12f) +
+                    outward * Mathf.Min(.11f, Mathf.Max(elbowOverlap * .73f, lowerArmOverlap));
+                elbow += outward * Mathf.Min(.64f, armOverlap * 9f);
+            }
+        }
+
+        private float ArmOverlap(Vector3 point, float radius, Vector3 outward, Vector3 forward, Vector3 up)
+        {
+            Vector3 fromChest = point - chest.position;
+            float height = Vector3.Dot(fromChest, up);
+            float hipHeight = Vector3.Dot(hips.position - chest.position, up);
+            float blend = Mathf.InverseLerp(hipHeight, 0f, height);
+            Vector3 axis = Vector3.Lerp(hips.position, chest.position, blend);
+            Vector3 fromAxis = point - axis;
+            float depth = Mathf.Abs(Vector3.Dot(fromAxis, forward));
+            float waist = Mathf.Lerp(.192f, .182f, blend);
+            float front = Mathf.Lerp(.124f, .129f, blend);
+            float trunk = 0f;
+            if (height >= hipHeight - .065f - radius && height <= .23f + radius && depth < front + radius)
+            {
+                float edge = Mathf.InverseLerp(.040f, front, Mathf.Max(0f, depth - radius));
+                float boundary = waist * Mathf.Sqrt(1f - edge * edge);
+                trunk = boundary + radius - Vector3.Dot(fromAxis, outward);
+            }
+            float left = TrouserOverlap(point, radius, leftFoot.limb, outward);
+            float right = TrouserOverlap(point, radius, rightFoot.limb, outward);
+            return Mathf.Max(0f, Mathf.Max(trunk, Mathf.Max(left, right)));
+        }
+
+        private static float TrouserOverlap(Vector3 point, float radius, ProceduralLimb leg, Vector3 outward)
+        {
+            Vector3 segment = leg.Lower.position - leg.Upper.position;
+            float t = Mathf.Clamp01(Vector3.Dot(point - leg.Upper.position, segment) / segment.sqrMagnitude);
+            Vector3 displacement = point - (leg.Upper.position + segment * t);
+            float separation = Mathf.Lerp(.112f, .101f, t) + radius;
+            if (displacement.sqrMagnitude >= separation * separation) return 0f;
+            float along = Vector3.Dot(displacement, outward);
+            return Mathf.Sqrt(separation * separation - displacement.sqrMagnitude + along * along) - along;
+        }
+
         private Foot MakeFoot(Animator avatar, HumanBodyBones upper, HumanBodyBones lower, HumanBodyBones tip)
         {
             Transform ankle = avatar.GetBoneTransform(tip);
             Transform thigh = avatar.GetBoneTransform(upper);
             Vector3 offset = player.InverseTransformPoint(ankle.position);
-            offset.z += .090f;
+            offset.x = Mathf.Sign(offset.x) * .079f;
+            offset.z = player.InverseTransformPoint(hips.position).z;
             return new Foot
             {
                 limb = new ProceduralLimb(thigh, avatar.GetBoneTransform(lower), ankle, player.rotation),
-                offset = offset,
-                hipOffset = player.InverseTransformPoint(thigh.position)
+                offset = offset
             };
         }
 
@@ -529,6 +1293,17 @@ namespace EcoElectry.Unity.Player
             return hand;
         }
 
+        private static Transform GripSocket(Hand hand, string name)
+        {
+            Transform wrist = hand.limb.Tip;
+            Transform socket = wrist.Find(name);
+            if (socket != null) return socket;
+            socket = new GameObject(name).transform;
+            socket.SetParent(wrist, false);
+            hand.limb.AlignSocket(socket);
+            return socket;
+        }
+
         private static Quaternion HandFrame(Vector3 direction, Vector3 up)
         {
             if (direction.sqrMagnitude < .01f) direction = Vector3.forward;
@@ -541,6 +1316,7 @@ namespace EcoElectry.Unity.Player
 
         private void HideHead(Transform neck)
         {
+            var dither = Resources.Load<Shader>("FirstPersonBodyDither");
             foreach (var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 if (skin.name.Contains("ManoBase") || skin.name.Contains("Guante") ||
@@ -589,8 +1365,17 @@ namespace EcoElectry.Unity.Player
                     }
                     mesh.SetTriangles(visible, submesh);
                 }
-                bodyMeshes.Add((skin, skin.sharedMesh, mesh));
+                Material[] near = dither != null && dither.isSupported ? Array.ConvertAll(materials, source =>
+                {
+                    if (source == null) return null;
+                    if (ditherMaterials.TryGetValue(source, out Material existing)) return existing;
+                    var material = new Material(source) { shader = dither, name = source.name + " · primera persona" };
+                    ditherMaterials.Add(source, material);
+                    return material;
+                }) : materials;
+                bodyMeshes.Add((skin, skin.sharedMesh, mesh, materials, near));
                 skin.sharedMesh = mesh;
+                skin.sharedMaterials = near;
             }
         }
 

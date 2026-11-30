@@ -377,6 +377,7 @@ Transform:
   - {fileID: 4056683180041444199}
   - {fileID: 2262066538471196825}
   - {fileID: 5289883457593207610}
+  - {fileID: 7396516236620236678}
   m_Father: {fileID: 3368720171636380431}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &898343417768234000
@@ -2828,6 +2829,37 @@ Transform:
   - {fileID: 2423987698993731156}
   m_Father: {fileID: 4850231326130076219}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &3683936431741091702
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8665573285552928761}
+  m_Layer: 0
+  m_Name: Agarre de linterna
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8665573285552928761
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3683936431741091702}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0.70709676, y: 0.051346146, z: -0.044305786, w: 0.7038571}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1813623161518303514}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &3847701612349583284
 GameObject:
   m_ObjectHideFlags: 0
@@ -4755,6 +4787,7 @@ Transform:
   - {fileID: 4200944115078891052}
   - {fileID: 6114750904392207617}
   - {fileID: 8279080186550225074}
+  - {fileID: 8665573285552928761}
   m_Father: {fileID: 2483069348027255413}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &8199917584332800244
@@ -4889,6 +4922,37 @@ Transform:
   m_Children:
   - {fileID: 5585007578974782766}
   m_Father: {fileID: 719261760472754823}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &8712586712022922384
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7396516236620236678}
+  m_Layer: 0
+  m_Name: Agarre de objeto
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7396516236620236678
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8712586712022922384}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0.7070968, y: -0.051345665, z: 0.04430523, w: 0.70385706}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 4346329505374528262}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &8826623208454445210
 GameObject:

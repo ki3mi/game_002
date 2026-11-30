@@ -6,9 +6,12 @@ namespace EcoElectry.Unity.Levels
 {
     internal sealed class IntroductionVhs
     {
-        private enum State { OnBench, PickingUp, Holding, Aligning, Inserting, Playing }
+        private enum State { OnBench, Reaching, PickingUp, Holding, Aligning, Inserting, Playing }
 
         private const float Reach = 2.25f;
+        private const float GripRange = .80f;
+        private static readonly Vector3 GripOffset = new(.082f, .029f, -.104f);
+        private static readonly Quaternion GripRotation = Quaternion.Euler(11f, -5f, -8f);
         private static readonly Quaternion HoldTilt = Quaternion.Euler(-42f, -12f, -11f);
         private readonly Transform cassette;
         private readonly Transform deck;
@@ -16,6 +19,7 @@ namespace EcoElectry.Unity.Levels
         private readonly Transform label;
         private readonly Transform title;
         private readonly Transform flap;
+        private readonly Transform benchGrip;
         private readonly Renderer screen;
         private readonly BoxCollider pickupTarget;
         private readonly Vector3 slot;
@@ -24,11 +28,11 @@ namespace EcoElectry.Unity.Levels
         private readonly Material pictureMaterial;
         private readonly RenderTexture videoTexture;
         private State state;
-        private Transform tape;
+        private Transform tape, tapeGrip;
         private Pose start;
         private float elapsed;
         private string prompt;
-        private bool pausedForMenu;
+        private bool pausedForMenu, playbackFailed;
         internal bool Finished { get; private set; }
 
         internal bool TryGetTutorialTarget(out Vector3 position, out string target, out string step)
@@ -88,6 +92,7 @@ namespace EcoElectry.Unity.Levels
             pickupTarget = cassette.gameObject.AddComponent<BoxCollider>();
             pickupTarget.center = shell.localPosition;
             pickupTarget.size = shell.localScale + new Vector3(0.025f, 0.018f, 0.025f);
+            benchGrip = CreateGrip(cassette, shell.localPosition);
 
             VideoClip clip = Resources.Load<VideoClip>("Level00/Encargo01");
             if (clip == null)
@@ -148,30 +153,56 @@ namespace EcoElectry.Unity.Levels
         {
             if (view == null) return;
             Transform eyes = explorer != null ? explorer.Eyes : view.transform;
+            Transform hand = explorer?.PropGrip;
+            if (state == State.Reaching)
+            {
+                if (hand == null || !WithinGripRange(explorer, benchGrip.position) || Advance(.70f) >= 1f)
+                {
+                    state = State.OnBench;
+                    return;
+                }
+                explorer.FollowProp(benchGrip);
+                if (elapsed >= .16f && Vector3.Distance(hand.position, benchGrip.position) <= .105f)
+                    PickUp(hand);
+                return;
+            }
+
             if (state == State.PickingUp)
             {
-                float t = Advance(0.52f);
-                MoveTape(start, HeldPose(view, eyes), t, Vector3.up * 0.13f);
-                explorer?.FollowProp(tape);
+                float t = Advance(.34f);
+                if (hand != null)
+                {
+                    explorer.CarryProp();
+                    float eased = Mathf.SmoothStep(0f, 1f, t);
+                    Quaternion heldRotation = Quaternion.Inverse(GripRotation);
+                    tape.SetLocalPositionAndRotation(Vector3.Lerp(start.position, -(heldRotation * GripOffset), eased),
+                        Quaternion.Slerp(start.rotation, heldRotation, eased));
+                }
+                else MoveTape(start, HeldPose(view, eyes), t, Vector3.up * .09f);
                 if (t >= 1f) state = State.Holding;
                 return;
             }
 
             if (state == State.Aligning)
             {
-                float t = Advance(0.50f);
-                MoveTape(start, SlotPose(-0.135f), t, Vector3.up * 0.09f);
-                explorer?.FollowProp(tape);
+                if (hand != null && !WithinGripRange(explorer, SlotPose(0f).position))
+                {
+                    BeginCarry(hand);
+                    return;
+                }
+                float t = Advance(.44f);
+                MoveTape(start, SlotPose(-.135f), t, Vector3.up * .058f);
+                explorer?.FollowProp(tapeGrip);
                 if (t >= 1f) Begin(State.Inserting);
                 return;
             }
 
             if (state == State.Inserting)
             {
-                float t = Advance(0.55f);
+                float t = Advance(.48f);
                 MoveTape(start, SlotPose(0.103f), t, Vector3.zero);
-                explorer?.FollowProp(tape);
-                float open = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.08f, 0.46f, t));
+                if (t < .70f) explorer?.FollowProp(tapeGrip);
+                float open = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.04f, 0.30f, t));
                 float close = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.80f, 1f, t));
                 flap.localRotation = Quaternion.Euler(-82f * open * (1f - close), 0f, 0f);
                 if (t >= 1f) StartPlayback();
@@ -180,40 +211,54 @@ namespace EcoElectry.Unity.Levels
 
             if (state == State.Holding)
             {
-                Pose held = HeldPose(view, eyes);
-                tape.SetPositionAndRotation(held.position, held.rotation);
-                explorer?.FollowProp(tape);
+                if (hand != null) explorer.CarryProp();
+                else
+                {
+                    Pose held = HeldPose(view, eyes);
+                    tape.SetPositionAndRotation(held.position, held.rotation);
+                }
             }
 
-            if (!canInteract || state == State.Playing ||
-                !Physics.Raycast(eyes.position, eyes.forward, out RaycastHit hit, Reach,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!canInteract || explorer?.CanReach == false || state == State.Playing ||
+                !TryAimHit(eyes, explorer, out RaycastHit hit))
             {
                 HidePrompt();
                 return;
             }
 
             bool take = state == State.OnBench && hit.collider == pickupTarget;
-            bool insert = state == State.Holding && hit.transform.IsChildOf(deck);
+            bool insert = state == State.Holding && hit.transform.IsChildOf(deck) &&
+                deck.InverseTransformPoint(eyes.position).z < slot.z;
             if (!take && !insert)
             {
                 HidePrompt();
                 return;
             }
 
+            Vector3 target = take ? benchGrip.position : SlotPose(0f).position;
+            if (hand != null && !WithinGripRange(explorer, target))
+            {
+                prompt = take ? "Acércate para recoger la cinta VHS" : "Acércate a la ranura para insertar la cinta";
+                return;
+            }
             prompt = take ? "E  Recoger cinta VHS" : "E  Insertar cinta VHS";
-            if (take) explorer?.FocusHand(cassette, hit.point);
+            if (take) explorer?.FollowProp(benchGrip);
             if (Keyboard.current?.eKey.wasPressedThisFrame != true) return;
             HidePrompt();
-            void UseTape()
+            if (take)
             {
-                if (take && state == State.OnBench && Vector3.Distance(eyes.position, cassette.position) <= Reach + .25f)
-                    PickUp();
-                else if (!take && state == State.Holding)
-                    Begin(State.Aligning);
+                if (hand == null) PickUp(null);
+                else
+                {
+                    elapsed = 0f;
+                    state = State.Reaching;
+                }
             }
-            if (explorer != null) explorer.InteractWithHand(UseTape);
-            else UseTape();
+            else
+            {
+                tape.SetParent(deck, true);
+                Begin(State.Aligning);
+            }
         }
 
         internal void DrawPrompt()
@@ -240,7 +285,7 @@ namespace EcoElectry.Unity.Levels
             if (pictureMaterial != null) Object.Destroy(pictureMaterial);
         }
 
-        private void PickUp()
+        private void PickUp(Transform hand)
         {
             tape = new GameObject("Casete VHS · Encargo 01").transform;
             tape.SetParent(cassette, false);
@@ -248,6 +293,7 @@ namespace EcoElectry.Unity.Levels
             Transform geometry = new GameObject("Geometría de la cinta").transform;
             geometry.SetParent(tape, false);
             geometry.localPosition = -shell.localPosition;
+            tapeGrip = CreateGrip(tape, Vector3.zero);
             // Use the original dimensions and materials with a fresh cube mesh. The authored cubes can be
             // static-batched into the scenery, so their in-scene sharedMesh is not safe to move.
             CopyCube(shell, geometry);
@@ -260,7 +306,40 @@ namespace EcoElectry.Unity.Levels
             pickupTarget.enabled = false;
             if (video != null) video.Prepare();
             GameplayAudio.Play(cassette, GameplayAudio.Shared?.partPickup, .58f, 4f);
-            Begin(State.PickingUp);
+            BeginCarry(hand);
+        }
+
+        private void BeginCarry(Transform hand)
+        {
+            if (hand == null)
+            {
+                Begin(State.PickingUp);
+                return;
+            }
+            tape.SetParent(hand, true);
+            start = new Pose(tape.localPosition, tape.localRotation);
+            elapsed = 0f;
+            state = State.PickingUp;
+        }
+
+        private static Transform CreateGrip(Transform parent, Vector3 pivot)
+        {
+            Transform grip = new GameObject("Contacto de la mano con el VHS").transform;
+            grip.SetParent(parent, false);
+            grip.SetLocalPositionAndRotation(pivot + GripOffset, GripRotation);
+            return grip;
+        }
+
+        private static bool WithinGripRange(Player.HorrorCorridorExplorer explorer, Vector3 target) =>
+            Vector3.ProjectOnPlane(target - explorer.transform.position, explorer.transform.up).sqrMagnitude <=
+            GripRange * GripRange;
+
+        private static bool TryAimHit(Transform eyes, Player.HorrorCorridorExplorer explorer, out RaycastHit hit)
+        {
+            var ray = new Ray(eyes.position, eyes.forward);
+            return explorer != null
+                ? explorer.TryAimHit(ray, Reach, QueryTriggerInteraction.Ignore, out hit)
+                : Physics.Raycast(ray, out hit, Reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         }
 
         private void Begin(State next)
@@ -297,39 +376,41 @@ namespace EcoElectry.Unity.Levels
         {
             state = State.Playing;
             tape.SetParent(deck, true);
-            if (video != null && video.isPrepared) OnVideoPrepared(video);
+            if (video == null || playbackFailed) Finished = true;
+            else if (video.isPrepared) OnVideoPrepared(video);
         }
 
         private void OnVideoPrepared(VideoPlayer player)
         {
-            if (state != State.Playing) return;
+            if (state != State.Playing || pausedForMenu || Finished) return;
             picture.enabled = true;
             player.Play();
         }
 
-        private void OnVideoError(VideoPlayer player, string message) =>
+        private void OnVideoError(VideoPlayer player, string message)
+        {
+            playbackFailed = true;
+            if (state == State.Playing) Finished = true;
             Debug.LogError("No se pudo reproducir el video del VHS: " + message, screen);
+        }
 
         private void OnVideoEnded(VideoPlayer player) => Finished = true;
 
         internal void SetMenuPaused(bool paused)
         {
             if (video == null) return;
+            pausedForMenu = paused;
             if (paused)
             {
-                pausedForMenu = video.isPlaying;
-                if (pausedForMenu) video.Pause();
+                if (video.isPlaying) video.Pause();
             }
-            else if (pausedForMenu)
-            {
-                pausedForMenu = false;
-                video.Play();
-            }
+            else if (video.isPrepared) OnVideoPrepared(video);
         }
 
         internal void JumpToTutorial(bool afterVideo)
         {
             HidePrompt();
+            playbackFailed = pausedForMenu = false;
             if (video != null) video.Stop();
             if (picture != null) picture.enabled = false;
             if (tape != null)
@@ -337,6 +418,7 @@ namespace EcoElectry.Unity.Levels
                 tape.gameObject.SetActive(false);
                 Object.Destroy(tape.gameObject);
                 tape = null;
+                tapeGrip = null;
             }
             flap.localRotation = Quaternion.identity;
             shell.gameObject.SetActive(!afterVideo);
@@ -405,7 +487,12 @@ namespace EcoElectry.Unity.Levels
                 text.anchor = original.anchor;
                 text.alignment = original.alignment;
                 text.color = original.color;
-                copy.GetComponent<Renderer>().sharedMaterial = source.GetComponent<Renderer>().sharedMaterial;
+                var renderer = copy.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = source.GetComponent<Renderer>().sharedMaterial;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                if (source.TryGetComponent<Player.CorridorSignText>(out _))
+                    copy.AddComponent<Player.CorridorSignText>();
             }
 
             foreach (Transform child in source) CopyLabel(child, copy.transform);

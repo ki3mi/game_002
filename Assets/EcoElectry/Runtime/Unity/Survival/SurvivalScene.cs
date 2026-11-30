@@ -204,7 +204,7 @@ namespace EcoElectry.Unity.Survival
                 return;
             }
             Ray aim = explorer.AimRay;
-            if (!Physics.Raycast(aim, out RaycastHit hit, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
+            if (!explorer.TryAimHit(aim, reach, QueryTriggerInteraction.Collide, out RaycastHit hit))
                 return;
 
             aimedBattery = hit.collider.GetComponentInParent<BatteryPickup>();

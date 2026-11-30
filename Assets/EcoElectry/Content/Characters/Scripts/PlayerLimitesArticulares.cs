@@ -1,11 +1,12 @@
 using System;
+using EcoElectry.Unity.Player;
 using UnityEngine;
 
 namespace Personajes
 {
     [DefaultExecutionOrder(300)]
     [DisallowMultipleComponent]
-    public sealed class PlayerLimitesArticulares : MonoBehaviour
+    public sealed class PlayerLimitesArticulares : MonoBehaviour, IProceduralLegLimits
     {
         [Serializable]
         public struct Articulacion
@@ -32,8 +33,16 @@ namespace Personajes
         private Vector3 swing;
         private Vector3 swingVelocity;
         private bool hasSample;
+        private Transform proceduralPelvis, proceduralLeftLeg, proceduralRightLeg;
 
         public int Cantidad => articulaciones?.Length ?? 0;
+
+        public void DelegarPiernas(Transform pelvis, Transform izquierda, Transform derecha)
+        {
+            proceduralPelvis = pelvis;
+            proceduralLeftLeg = izquierda;
+            proceduralRightLeg = derecha;
+        }
 
         public void Configurar(Articulacion[] limites, Transform head, PlayerIndumentaria indumentaria)
         {
@@ -64,6 +73,10 @@ namespace Personajes
             foreach (var joint in articulaciones)
             {
                 if (!joint.hueso)
+                    continue;
+                if (joint.hueso == proceduralPelvis ||
+                    (proceduralLeftLeg && joint.hueso.IsChildOf(proceduralLeftLeg)) ||
+                    (proceduralRightLeg && joint.hueso.IsChildOf(proceduralRightLeg)))
                     continue;
                 if (!joint.permiteTraslacion && joint.hueso.localPosition != joint.posicionReposo)
                     joint.hueso.localPosition = joint.posicionReposo;

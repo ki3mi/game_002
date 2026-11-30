@@ -23,9 +23,9 @@ namespace EcoElectry.Unity.Survival
         private void Update()
         {
             aimed = !loading && explorer.isActiveAndEnabled && !explorer.IsImageMenuOpen &&
-                Cursor.lockState == CursorLockMode.Locked && Physics.Raycast(
-                    view.ViewportPointToRay(new Vector3(.5f, .5f)), out RaycastHit hit, 2.4f,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && hit.collider == panel;
+                Cursor.lockState == CursorLockMode.Locked && explorer.TryAimHit(
+                    view.ViewportPointToRay(new Vector3(.5f, .5f)), 2.4f,
+                    QueryTriggerInteraction.Ignore, out RaycastHit hit) && hit.collider == panel;
             if (!aimed || Keyboard.current?.eKey.wasPressedThisFrame != true) return;
             Operate();
         }

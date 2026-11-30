@@ -6,6 +6,7 @@ namespace EcoElectry.Unity.Player
     {
         [SerializeField] private GameObject playerPrefab;
 
-        internal static GameObject Load() => Resources.Load<FirstPersonAvatar>("FirstPersonAvatar")?.playerPrefab;
+        internal GameObject Prefab => playerPrefab;
+        internal static FirstPersonAvatar Load() => Resources.Load<FirstPersonAvatar>("FirstPersonAvatar");
     }
 }
