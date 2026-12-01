@@ -40,7 +40,7 @@ namespace EcoElectry.Unity.Survival
                 GUI.Label(new Rect(panel.x + 15, panel.y + 48, panel.width - 30, 53), inspectedPart, labelStyle);
                 if (GUI.Button(new Rect(panel.xMax - 106, panel.yMax - 31, 90, 24), "Esc · Salir", MaintenanceUi.ButtonStyle)) CloseInspection();
             }
-            DrawStatus();
+            if (!Inspecting || gameObject.scene.name != "Level01") DrawStatus();
             if (paused) DrawPause();
         }
 

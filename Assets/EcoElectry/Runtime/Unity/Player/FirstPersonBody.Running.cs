@@ -229,11 +229,15 @@ namespace EcoElectry.Unity.Player
             Foot free = planted == leftFoot ? rightFoot : leftFoot;
             if (runFlight)
             {
-                Vector3 home = StancePoint(planted.offset);
-                Vector3 lead = Vector3.ClampMagnitude(Vector3.ProjectOnPlane(planted.position - home, player.up), .31f);
-                SetNeutral(planted, planted == leftFoot ? -1 : 1, lead);
-                if (ProbeGround(planted.position, planted.offset.y, out _, out _))
+                // When a turn interrupts flight, finish under the receiving foot instead of snapping it to the stance.
+                planted.heelLift = 0f;
+                planted.swinging = false;
+                if (ProbeGround(planted.position, planted.offset.y, out Vector3 floor, out Vector3 normal))
+                {
+                    planted.position.y = floor.y;
+                    planted.rotation = GroundRotation(normal, planted == leftFoot ? -1 : 1);
                     RecordFootfall(planted, Mathf.Lerp(.6f, .9f, fastRun), correction: true);
+                }
             }
             lastLanded = planted;
             free.swinging = false;

@@ -1,5 +1,6 @@
 using System.Collections;
 using EcoElectry.Unity.Survival;
+using EcoElectry.Unity.Player;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -41,7 +42,9 @@ namespace EcoElectry.Unity.Bootstrap
         private Vector3 cameraOrigin;
         private Quaternion cameraRotation;
 
-        private enum Page { Home, Chapters, Settings, Controls, Credits, Quit }
+        private enum Page { Home, Chapters, Settings, Controls, Credits, Quit, Character }
+        private string pendingChapter;
+        private Page characterReturnPage;
 
         private void Start()
         {
@@ -99,7 +102,9 @@ namespace EcoElectry.Unity.Bootstrap
             bool disturbed = canDisturb && now < anomalyUntil;
             float signalAge = now - anomalyStart;
             broadcast?.Apply(disturbed, now, signalAge >= .13f && signalAge < .81f);
-            if (loading || current == Page.Home) return;
+            malePortrait?.Render();
+            femalePortrait?.Render();
+            if (loading || choosingCharacter || current == Page.Home) return;
             if (Keyboard.current?.escapeKey.wasPressedThisFrame == true || Gamepad.current?.buttonEast.wasPressedThisFrame == true)
                 Back();
         }
@@ -109,11 +114,13 @@ namespace EcoElectry.Unity.Bootstrap
             if (shadeTexture != null) Destroy(shadeTexture);
             if (click != null) Destroy(click);
             broadcast?.Dispose();
+            ReleaseCharacterPreviews();
         }
 
         private void Show(Page target)
         {
             if (loading) return;
+            ReleaseCharacterPreviews();
             if (page != null)
             {
                 page.gameObject.SetActive(false);
@@ -136,6 +143,11 @@ namespace EcoElectry.Unity.Bootstrap
 
         private void Back()
         {
+            if (current == Page.Character)
+            {
+                Show(characterReturnPage);
+                return;
+            }
             bool returnToControlsSettings = current == Page.Controls && controlsFromSettings;
             controlsFromSettings = false;
             Show(returnToControlsSettings ? Page.Settings : Page.Home);
@@ -154,7 +166,7 @@ namespace EcoElectry.Unity.Bootstrap
             ImageArt(Rect(order, "Croquis de la instalación", Vector2.zero, 55, 245, 429, 177),
                 Resources.Load<Texture2D>("WorkshopUi/CroquisElectrico"), Color.white);
 
-            var start = ActionTarget(order, 65, 102, 416, 109, "Iniciar turno", () => Play(firstLevelScenePath), RedInk);
+            var start = ActionTarget(order, 65, 102, 416, 109, "Iniciar turno", () => AskCharacter(firstLevelScenePath), RedInk);
             Display(Rect(start, "Acción", Vector2.zero, 0, 3, 366, 104), "Iniciar turno", 65, RedInk);
             Tint(Rect(start, "Trazo de flecha", Vector2.zero, 367, 53, 23, 2), RedInk);
             Tint(Rect(start, "Punta superior", Vector2.zero, 381, 61, 13, 2), RedInk)
@@ -188,6 +200,7 @@ namespace EcoElectry.Unity.Bootstrap
                 Page.Settings => "Ajustes",
                 Page.Controls => "Controles",
                 Page.Credits => "Créditos",
+                Page.Character => "Personaje",
                 _ => "Salir del juego"
             };
             Display(Rect(sheet, "Título", Vector2.zero, 63, 517, 485, 100), title, 73, PrintedInk);
@@ -223,13 +236,16 @@ namespace EcoElectry.Unity.Bootstrap
                     SheetText(sheet, "¿Quieres cerrar el juego?", 65, 420, 461, 57, 29);
                     Link(sheet, 65, 320, 226, 72, "Cerrar juego", Quit, RedInk, 32);
                     break;
+                case Page.Character:
+                    BuildCharacterChoices(sheet);
+                    break;
             }
             Link(sheet, 65, 62, 112, 48, "Volver", Back, PrintedInk);
         }
 
         private void ChapterEntry(Transform sheet, int y, string index, string name, string scene)
         {
-            RectTransform entry = ActionTarget(sheet, 63, y, 465, 76, name, () => Play(Scenes + scene), RedInk);
+            RectTransform entry = ActionTarget(sheet, 63, y, 465, 76, name, () => AskCharacter(Scenes + scene), RedInk);
             Display(Rect(entry, "Número de capítulo", Vector2.zero, 1, 6, 80, 68), index, 52, RedInk);
             Display(Rect(entry, "Lugar", Vector2.zero, 104, 8, 358, 64), name, 37, PrintedInk);
         }
@@ -279,7 +295,14 @@ namespace EcoElectry.Unity.Bootstrap
             return hit;
         }
 
-        private void Play(string scenePath)
+        private void AskCharacter(string scenePath)
+        {
+            pendingChapter = scenePath;
+            characterReturnPage = current;
+            Show(Page.Character);
+        }
+
+        private void Play(string scenePath, FirstPersonAvatar.BodyVariant character)
         {
             int buildIndex = SceneUtility.GetBuildIndexByScenePath(scenePath);
             if (buildIndex < 0)
@@ -287,6 +310,7 @@ namespace EcoElectry.Unity.Bootstrap
                 Debug.LogError($"La escena {scenePath} debe estar incluida en la compilación.", this);
                 return;
             }
+            FirstPersonAvatar.Select(character);
             StartCoroutine(LoadChapter(buildIndex));
         }
 

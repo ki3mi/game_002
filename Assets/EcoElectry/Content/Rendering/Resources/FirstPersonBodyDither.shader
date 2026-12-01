@@ -50,11 +50,10 @@ Shader "EcoElectry/First Person Body Dither"
             float4 _BodyRightShoulder;
             float4 _BodyLeftElbow;
             float4 _BodyRightElbow;
-            float4 _BodyChestUp;
             float _BodyLining;
             float _CabinBody;
-            float4 _CabinLeftWrist;
-            float4 _CabinRightWrist;
+            float4 _BodyLeftWrist;
+            float4 _BodyRightWrist;
 
             float ArmCoverage(float3 fromShoulder, float3 axis)
             {
@@ -67,12 +66,10 @@ Shader "EcoElectry/First Person Body Dither"
                 out half4 color : SV_Target0)
             {
                 float3 viewPosition = TransformWorldToView(input.positionWS);
-                half3 navy = SRGBToLinear(half3(.087h, .124h, .188h));
-                half3 clothShadow = SRGBToLinear(half3(.145h, .184h, .255h));
                 float down = smoothstep(.38, .84, UNITY_MATRIX_V[2].y);
                 float depth = -viewPosition.z;
                 float threshold = max(.001, InterleavedGradientNoise(floor(input.positionCS.xy), 0));
-                half3 shadow = lerp(navy, clothShadow, smoothstep(.21, .67, depth));
+                half3 shadow = SRGBToLinear(half3(.095h, .095h, .095h));
                 if (_BodyLining > .5)
                 {
                     float rim = smoothstep(.29, .5, length(input.uv - .5));
@@ -88,12 +85,9 @@ Shader "EcoElectry/First Person Body Dither"
                 float outerArm = smoothstep(.123, .16, abs(dot(fromShoulderCenter, acrossShoulders)));
                 float arm = max(ArmCoverage(left, _BodyLeftElbow.xyz - _BodyLeftShoulder.xyz),
                     ArmCoverage(right, _BodyRightElbow.xyz - _BodyRightShoulder.xyz)) * outerArm;
-                if (_CabinBody > .5)
-                {
-                    float forearm = max(ArmCoverage(input.positionWS - _BodyLeftElbow.xyz, _CabinLeftWrist.xyz - _BodyLeftElbow.xyz),
-                        ArmCoverage(input.positionWS - _BodyRightElbow.xyz, _CabinRightWrist.xyz - _BodyRightElbow.xyz));
-                    arm = smoothstep(.18, .65, max(arm, forearm));
-                }
+                float forearm = max(ArmCoverage(input.positionWS - _BodyLeftElbow.xyz, _BodyLeftWrist.xyz - _BodyLeftElbow.xyz),
+                    ArmCoverage(input.positionWS - _BodyRightElbow.xyz, _BodyRightWrist.xyz - _BodyRightElbow.xyz));
+                arm = smoothstep(.18, .65, max(arm, forearm));
                 float across = smoothstep(.125, .255, abs(viewPosition.x));
                 float belowShoulder = 1.0 - smoothstep(-.14, -.055, max(left.y, right.y));
                 float cutoff = lerp(.095, .20, down * (1.0 - across * belowShoulder));
@@ -108,14 +102,7 @@ Shader "EcoElectry/First Person Body Dither"
                     color = half4(shadow, 1.h);
                     return;
                 }
-                float center = 1.0 - smoothstep(.095, .23, abs(viewPosition.x));
-                float upperChest = smoothstep(-.27, -.08, dot(fromShoulderCenter, _BodyChestUp.xyz));
-                float neckOnDownwardView = center * down * upperChest;
-                half blend = smoothstep(lerp(.23, .55, neckOnDownwardView),
-                    lerp(.44, .76, neckOnDownwardView), depth);
-                blend = lerp(blend, 1.0, arm);
                 LitPassFragment(input, color);
-                color.rgb = lerp(shadow, color.rgb, blend);
             }
             ENDHLSL
         }

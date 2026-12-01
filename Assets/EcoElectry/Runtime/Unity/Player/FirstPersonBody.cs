@@ -22,7 +22,8 @@ namespace EcoElectry.Unity.Player
         private static readonly int RightShoulder = Shader.PropertyToID("_BodyRightShoulder");
         private static readonly int LeftElbow = Shader.PropertyToID("_BodyLeftElbow");
         private static readonly int RightElbow = Shader.PropertyToID("_BodyRightElbow");
-        private static readonly int ChestUp = Shader.PropertyToID("_BodyChestUp");
+        private static readonly int LeftWrist = Shader.PropertyToID("_BodyLeftWrist");
+        private static readonly int RightWrist = Shader.PropertyToID("_BodyRightWrist");
         private static readonly int BodyLining = Shader.PropertyToID("_BodyLining");
         // Half-extents of the larger shoe and work boot from the two playable rigs.
         private const float BootHalfWidth = .073f;
@@ -88,6 +89,7 @@ namespace EcoElectry.Unity.Player
         private float pelvisDrop, feetYaw, bodyYaw;
         private float previousFacing, turnRate, turnRecovery;
         private float gait, run, reachWeight, propHoldWeight, grip, bend, armPhase, contactTime, gestureUntil, carriedUntil;
+        private float armPhaseVelocity;
         private float fastRun, normalSprintSpeed, terrainAdjustment, leadCorrection;
         private bool wantsRun, wantsFastRun;
         private float jumpAnticipation, verticalSpeed, airWeight, airborneTime, landingTime, landingStrength;
@@ -160,6 +162,7 @@ namespace EcoElectry.Unity.Player
             hasHandTarget = false;
             focusFrame = propFrame = carryFrame = -1;
             reachWeight = propHoldWeight = grip = bend = gait = run = armPhase = gestureUntil = 0f;
+            armPhaseVelocity = 0f;
             fastRun = 0f;
             wantsRun = wantsFastRun = false;
             jumpAnticipation = verticalSpeed = airWeight = airborneTime = landingTime = landingStrength = 0f;
@@ -271,15 +274,16 @@ namespace EcoElectry.Unity.Player
 
         internal void CarryProp() => carryFrame = Time.frameCount;
 
-        internal void HoldItem(GameObject source, bool flashlight)
+        internal void HoldItem(GameObject source, bool flashlight, bool physicalFlashlight)
         {
             Transform socket = flashlight ? flashlightSocket : carrySocket;
             GameObject old = flashlight ? lamp : carried;
             if (old != null) UnityEngine.Object.Destroy(old);
-            GameObject visual = CopyVisual(source, socket, flashlight);
+            GameObject visual = CopyVisual(source, socket, flashlight, physicalFlashlight);
             if (flashlight)
             {
                 lamp = visual;
+                if (!physicalFlashlight) return;
                 LampEmitter = null;
                 hasLampClearance = false;
                 lampRetraction = 0f;
@@ -384,7 +388,6 @@ namespace EcoElectry.Unity.Player
 
         private void UpdateShoulderFade()
         {
-            Quaternion frame = chest.rotation * chestFacing;
             firstPersonProperties.Clear();
             foreach (var entry in bodyMeshes)
             {
@@ -393,12 +396,8 @@ namespace EcoElectry.Unity.Player
                 firstPersonProperties.SetVector(RightShoulder, rightHand.limb.Upper.position);
                 firstPersonProperties.SetVector(LeftElbow, leftHand.limb.Lower.position);
                 firstPersonProperties.SetVector(RightElbow, rightHand.limb.Lower.position);
-                firstPersonProperties.SetVector(ChestUp, frame * Vector3.up);
-                if (seatedNeck != null)
-                {
-                    firstPersonProperties.SetVector(CabinLeftWrist, leftHand.limb.Tip.position);
-                    firstPersonProperties.SetVector(CabinRightWrist, rightHand.limb.Tip.position);
-                }
+                firstPersonProperties.SetVector(LeftWrist, leftHand.limb.Tip.position);
+                firstPersonProperties.SetVector(RightWrist, rightHand.limb.Tip.position);
                 entry.Skin.SetPropertyBlock(firstPersonProperties);
             }
         }
@@ -460,8 +459,15 @@ namespace EcoElectry.Unity.Player
             float phase = runSupport != null
                 ? (runSupport == leftFoot ? 1f : -1f) * Mathf.Cos(Mathf.PI * runCycle)
                 : Vector3.Dot(separation, swingAxis) / (Mathf.Lerp(.37f, .63f, run) + .10f * fastRun);
-            armPhase = Blend(armPhase, airborne ? 0f : Mathf.Clamp(phase, -1f, 1f),
-                runSupport != null ? Mathf.Lerp(23f, 30f, fastRun) : 13f, dt);
+            float phaseTarget = airborne ? 0f : Mathf.Clamp(phase, -1f, 1f);
+            if (run > .22f)
+                armPhase = Mathf.SmoothDamp(armPhase, phaseTarget, ref armPhaseVelocity,
+                    Mathf.Lerp(.051f, .042f, fastRun), Mathf.Infinity, dt);
+            else
+            {
+                armPhase = Blend(armPhase, phaseTarget, 13f, dt);
+                armPhaseVelocity = 0f;
+            }
             airWeight = Blend(airWeight, airborne ? 1f : 0f, airborne ? 13f : 22f, dt);
             landingTime += dt;
             float landing = landingStrength * Mathf.SmoothStep(0f, 1f, landingTime / .065f) *
@@ -1335,7 +1341,7 @@ namespace EcoElectry.Unity.Player
                 torsoFrame * Vector3.right) * lowerDirection;
             Vector3 palmDirection = holding ? player.forward - player.up * .24f : relaxedDirection;
             Vector3 backOfHand = holding ? player.up : outward;
-            bool holdingLamp = !right && holding;
+            bool holdingLamp = !right && holding && LampEmitter != null;
             bool holdingTape = right && (followingProp || propHoldWeight > .08f);
             if (holdingLamp)
             {
@@ -1678,7 +1684,7 @@ namespace EcoElectry.Unity.Player
             return renderer;
         }
 
-        private GameObject CopyVisual(GameObject source, Transform socket, bool flashlight)
+        private GameObject CopyVisual(GameObject source, Transform socket, bool flashlight, bool physicalFlashlight)
         {
             if (source == null) return null;
             var clone = new GameObject(flashlight ? "Linterna en mano" : "Objeto en mano");
@@ -1729,7 +1735,7 @@ namespace EcoElectry.Unity.Player
             clone.transform.localRotation = Quaternion.Euler(0f, flashlight ? 90f : -15f, 0f);
             clone.transform.localPosition = new Vector3(0f, -.039f, .084f) -
                 clone.transform.localRotation * (bounds.center * scaleFactor);
-            if (flashlight)
+            if (physicalFlashlight)
             {
                 clone.transform.localPosition = new Vector3(-.018f, -.080f, .063f) -
                     clone.transform.localRotation * (new Vector3(.22f, -.29f, 0f) * scaleFactor);

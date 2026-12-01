@@ -13,6 +13,7 @@ namespace EcoElectry.Unity.Player
         [SerializeField, Tooltip("Modelo especial para esta instancia. Vacío usa el catálogo compartido.")]
         private GameObject bodyPrefab;
         [SerializeField] private Light flashlight;
+        [SerializeField] private bool usePhysicalFlashlight;
         [SerializeField] private string flashlightBinding = "<Keyboard>/f";
         [SerializeField] private bool flashlightStartsOn = true;
         [SerializeField, Range(0f, 1f)] private float flashlightFlickerDepth = 0.88f;
@@ -165,11 +166,6 @@ namespace EcoElectry.Unity.Player
             toggleLight?.Enable();
             flashlightFlicker?.Restart(Time.time);
             if (UnityEngine.Application.isFocused) SetCursorLocked(true);
-        }
-
-        private void Start()
-        {
-            if (survival == null && flashlightStartsOn) ShowHeldItem(null, flashlight: true);
         }
 
         private void OnDisable()
@@ -446,9 +442,10 @@ namespace EcoElectry.Unity.Player
         internal void ShowHeldItem(GameObject model, bool flashlight = false)
         {
             if (presentation == null) return;
-            if (flashlight) model = InspectionModels.ClosedFlashlight ?? model;
-            presentation.HoldItem(model, flashlight);
-            if (!flashlight) return;
+            bool physical = flashlight && usePhysicalFlashlight;
+            if (physical) model = InspectionModels.ClosedFlashlight ?? model;
+            presentation.HoldItem(model, flashlight, physical);
+            if (!physical) return;
             Transform lens = presentation.LampEmitter;
             this.flashlight.transform.SetParent(lens != null ? lens : flashlightMount, false);
             this.flashlight.transform.SetLocalPositionAndRotation(lens != null ? Vector3.zero : flashlightMountPose.position,

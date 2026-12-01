@@ -5,8 +5,6 @@ namespace EcoElectry.Unity.Player
     internal sealed partial class FirstPersonBody
     {
         private static readonly int CabinBody = Shader.PropertyToID("_CabinBody");
-        private static readonly int CabinLeftWrist = Shader.PropertyToID("_CabinLeftWrist");
-        private static readonly int CabinRightWrist = Shader.PropertyToID("_CabinRightWrist");
         private Transform seatedNeck;
         private Vector3 seatedNeckPosition;
         private Quaternion seatedNeckRotation;
