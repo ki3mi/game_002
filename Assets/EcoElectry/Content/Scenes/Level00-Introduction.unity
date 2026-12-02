@@ -26820,7 +26820,7 @@ Transform:
   m_GameObject: {fileID: 297625427}
   serializedVersion: 2
   m_LocalRotation: {x: 0.7071068, y: -0, z: -0, w: 0.7071068}
-  m_LocalPosition: {x: 222.073, y: 17.201, z: 3413.592}
+  m_LocalPosition: {x: 222.132, y: 17.056, z: 3413.592}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -70480,7 +70480,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 37a7582a254aa224f9be42ecef4cf342, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.MaintenanceSupplyPanel
   panel: {fileID: 743656429}
   lever: {fileID: 1989928247}
@@ -72437,7 +72437,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ac4383f665da7d7469cda2cdd6ddd363, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Player.CorridorSignText
 --- !u!102 &767286813
 TextMesh:
