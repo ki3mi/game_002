@@ -55,7 +55,7 @@ namespace EcoElectry.Unity.Levels
                     BoxCollider target = pickup.GetComponent<BoxCollider>();
                     if (target == null) continue;
                     target.size = new Vector3(.10f,.075f,.185f);
-                    pickup.AddComponent<WorkshopInventoryPickup>().Configure(fuse);
+                    pickup.AddComponent<WorkshopInventoryPickup>().Configure(fuse, departureSupply: true);
                 }
             }
             Inspect(storage.Find("TableroDistribucion"),

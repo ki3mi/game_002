@@ -38,6 +38,14 @@ namespace EcoElectry.Unity.Player
         internal float DarkSpecks { get; set; }
         internal float TelevisionSnow { get; set; }
 
+        internal void ConfigureExternal(Shader shader)
+        {
+            enabled = false;
+            signalShader = shader;
+            displacement = flickerDepth = 0f;
+            enabled = shader != null;
+        }
+
         private void OnEnable()
         {
             if (signalShader == null) return;

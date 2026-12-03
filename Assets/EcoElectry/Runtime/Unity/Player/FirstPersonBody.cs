@@ -290,6 +290,23 @@ namespace EcoElectry.Unity.Player
             model.gameObject.SetActive(false);
         }
 
+        private Pose fallOrigin;
+
+        internal void BeginFieldFall()
+        {
+            SetThirdPerson(true);
+            fallOrigin = new Pose(model.localPosition,model.localRotation);
+        }
+
+        internal void PoseFieldFall(float progress)
+        {
+            float drop = Mathf.SmoothStep(0f,1f,progress);
+            float catchStep = Mathf.Sin(Mathf.PI * drop);
+            Vector3 position = fallOrigin.position + new Vector3(-.30f * drop,.16f * catchStep,-.25f * drop);
+            model.SetLocalPositionAndRotation(position,
+                Quaternion.Euler(-46f * drop,-18f * drop,73f * drop) * fallOrigin.rotation);
+        }
+
         internal void Dispose()
         {
             armClothing?.Dispose();

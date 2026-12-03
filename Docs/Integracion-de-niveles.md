@@ -1,5 +1,9 @@
 # Integración del jugador, el equipo y las prácticas en niveles
 
+La entrada principal reutiliza `PF_SchoolEntrance` en Level00 y Level01. Al cruzar desde Level00, el fundido cubre la carga y se restaura el equipo en el jugador de destino. `SurvivalRun` conserva la sesión de baterías y `WorkshopTraining` conserva la indumentaria, radio, cámara, registro de evidencias y herramienta de mano durante la partida. Level01 usa el estuche del taller con **I** y conserva el flujo de tareas y reparación con **J**. Usa **L → Tutorial Skip** para probar la entrada con el equipo colocado.
+
+En Level00, abre `Markers/Level1Door` en la jerarquía para editar la geometría de la entrada. Debajo están las puertas, el vestíbulo y los remates del vano. El código referencia la puerta guardada y controla el waypoint, la apertura y la transición.
+
 Referencia para reutilizar las mecánicas actuales y comprobar qué depende de cada escena. La configuración canónica del estuche y el procedimiento para añadir objetos están en [Inventario del taller M-01](Inventario-del-taller.md).
 
 ## Escenas y alcance

@@ -31,6 +31,7 @@ namespace EcoElectry.Unity.Levels
 
         private readonly Dictionary<string, Item> items = new(StringComparer.Ordinal);
         public IEnumerable<Item> Items => items.Values;
+        internal int Count(string id) => items.TryGetValue(id, out Item item) ? item.Quantity : 0;
         public int Capacity(WorkshopItemSize size) => size == WorkshopItemSize.Pocket ? 6 : size == WorkshopItemSize.Sleeve ? 4 : 6;
         public int Used(WorkshopItemSize size) => items.Values.Where(entry => entry.Size == size)
             .Sum(entry => Slots(entry.Quantity, entry.PerSlot));

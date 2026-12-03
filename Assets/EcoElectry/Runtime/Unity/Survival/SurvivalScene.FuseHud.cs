@@ -21,19 +21,20 @@ namespace EcoElectry.Unity.Survival
             float height = Mathf.Min(Screen.height - 82, 790);
             var panel = new Rect((Screen.width - width) / 2, (Screen.height - height) / 2, width, height);
             if (!DrawRepairHeader(panel, "Caja de fusibles · Limpieza")) return;
-            GUI.Label(new Rect(panel.x + pad, panel.y + 43, width - 30, 22), RepairStatus(), noteStyle);
+            GUI.Label(new Rect(panel.x + 24, panel.y + 67, width - 48, 23), RepairStatus(), noteStyle);
 
             float sidebarWidth = Mathf.Clamp(width * .213f, 158, 272);
             float instrumentWidth = Mathf.Clamp(width * .22f, 132, 285);
-            var sidebar = new Rect(panel.xMax - pad - sidebarWidth, panel.y + 73, sidebarWidth, height - 91);
-            var center = new Rect(panel.x + pad + instrumentWidth + 10, panel.y + 73,
-                sidebar.x - (panel.x + pad + instrumentWidth + 10) - 12, height - 86);
+            var sidebar = new Rect(panel.xMax - pad - sidebarWidth, panel.y + 99, sidebarWidth, height - 117);
+            var center = new Rect(panel.x + pad + instrumentWidth + 10, panel.y + 99,
+                sidebar.x - (panel.x + pad + instrumentWidth + 10) - 12, height - 112);
             float viewHeight = Mathf.Min(center.height - 86, center.width * 660 / 960);
             var scene = new Rect(center.x, center.y + Mathf.Max(0, (center.height - 86 - viewHeight) * .5f), center.width, viewHeight);
-            Paint(new Rect(center.x, center.y, center.width, center.height - 80), Bench);
+            MultimeterFace.Round(new Rect(center.x, center.y, center.width, center.height - 80),
+                new Color(.045f, .064f, .088f, .42f), 12);
             GUI.DrawTexture(scene, preview.Texture, ScaleMode.StretchToFill, false);
 
-            float meterWidth = Mathf.Min(instrumentWidth, (height - 195) / 1.42f);
+            float meterWidth = Mathf.Min(instrumentWidth, (height - 236) / 1.42f);
             var meter = new Rect(panel.x + pad, scene.y + 2, meterWidth, meterWidth * 1.42f);
             MeterMode selectedMode = meterFace.Draw(meter, repair.Meter, !paused && repair.SupplyCut);
             if (!paused && repair.SupplyCut) repair.Meter.SetMode(selectedMode);
@@ -41,16 +42,17 @@ namespace EcoElectry.Unity.Survival
             DrawLead(MultimeterFace.Port(meter, 1), preview.ProjectCable(1, scene), RedLead);
 
             GUI.enabled = !paused && repair.SupplyCut && !repair.Completed && !preview.IsMovingRepairPart;
-            if (GUI.Button(new Rect(meter.x, meter.yMax + 13, instrumentWidth, 30),
-                driverEquipped ? "Destornillador equipado" : "Equipar destornillador", MaintenanceUi.ButtonStyle))
+            float actions = meter.yMax + 13;
+            if (InspectionButton(new Rect(meter.x, actions, instrumentWidth, 40),
+                driverEquipped ? "Guardar destornillador" : "Equipar destornillador", !driverEquipped))
             {
                 driverEquipped = !driverEquipped;
                 StowRepairProbes();
                 repairFeedback = "";
             }
-            if (GUI.Button(new Rect(meter.x, meter.yMax + 49, instrumentWidth, 27), "Guardar puntas", MaintenanceUi.ButtonStyle)) StowRepairProbes();
+            if (InspectionButton(new Rect(meter.x, actions + 46, instrumentWidth, 39), "Guardar puntas")) StowRepairProbes();
             if (repair.Position(FuseRepair.SlotCount) == FusePosition.Inventory && !repair.CoverOn &&
-                GUI.Button(new Rect(meter.x, meter.yMax + 82, instrumentWidth, 30), "Repuesto al banco", MaintenanceUi.ButtonStyle))
+                InspectionButton(new Rect(meter.x, actions + 91, instrumentWidth, 39), "Repuesto al banco"))
                 SelectFuse(FuseRepair.SlotCount);
 
             GUI.enabled = !paused;
@@ -104,8 +106,8 @@ namespace EcoElectry.Unity.Survival
 
         private void DrawFuseSheet(Rect area)
         {
-            if (GUI.Button(new Rect(area.x + 17, area.y + 1, area.width - 17, 30),
-                taskSheetOpen ? "Cerrar referencias" : "Abrir referencias", MaintenanceUi.ButtonStyle))
+            if (InspectionButton(new Rect(area.x + 17, area.y + 1, area.width - 17, 38),
+                taskSheetOpen ? "Cerrar referencias" : "Abrir referencias"))
                 taskSheetOpen = !taskSheetOpen;
             if (!taskSheetOpen)
             {
@@ -129,9 +131,8 @@ namespace EcoElectry.Unity.Survival
 
         private bool DrawRepairHeader(Rect panel, string title)
         {
-            Paint(panel, Surface);
-            GUI.Label(new Rect(panel.x + 14, panel.y + 8, panel.width - 122, 36), title, titleStyle);
-            if (!GUI.Button(new Rect(panel.xMax - 102, panel.y + 15, 85, 24), "Salir  [Esc]", MaintenanceUi.ButtonStyle)) return true;
+            DrawInspectionFrame(panel, title);
+            if (!InspectionButton(new Rect(panel.xMax - 157, panel.y + 12, 133, 39), "Volver  [Esc]")) return true;
             CloseInspection();
             return false;
         }
@@ -139,8 +140,8 @@ namespace EcoElectry.Unity.Survival
         private void DrawRepairNotes()
         {
             bool journal = repairView == RepairView.Journal;
-            float width = Mathf.Min(Screen.width - 36, journal ? 466 : 700);
-            float height = Mathf.Min(Screen.height - 105, journal ? 394 : 509);
+            float width = Mathf.Min(Screen.width - 36, journal ? 520 : 906);
+            float height = Mathf.Min(Screen.height - 105, journal ? 424 : 566);
             var panel = new Rect((Screen.width - width) / 2, (Screen.height - height) / 2, width, height);
             string title = repairView switch
             {
@@ -151,9 +152,9 @@ namespace EcoElectry.Unity.Survival
             if (!DrawRepairHeader(panel, title)) return;
             if (journal)
             {
-                GUI.Label(new Rect(panel.x + 17, panel.y + 46, width - 34, 23),
+                GUI.Label(new Rect(panel.x + 23, panel.y + 75, width - 46, 23),
                     repair.Completed ? RepairStatus() : "Cuarto de Limpieza · Revisar la caja mural de fusibles", labelStyle);
-                DrawRepairLog(panel.x + 17, panel.y + 76, width - 34);
+                DrawRepairLog(panel.x + 23, panel.y + 106, width - 46);
                 if (repair.ClueRead && repair.Position(FuseRepair.SlotCount) == FusePosition.World &&
                     session.WorkshopFuseCount > 0 &&
                     GUI.Button(new Rect(panel.x + 17, panel.yMax - 52, width - 34, 34),
@@ -170,19 +171,25 @@ namespace EcoElectry.Unity.Survival
                 return;
             }
 
-            float available = Mathf.Min(height - 132, (width - 32) * 660 / 960);
+            float sideWidth = Mathf.Clamp(panel.width * .31f, 174, 268);
+            var model = new Rect(panel.x + 23, panel.y + 73, panel.width - sideWidth - 68, panel.height - 142);
+            MultimeterFace.Round(model, new Color(.045f, .064f, .088f, .42f), 12);
+            float available = Mathf.Min(model.height, model.width * 660 / 960);
             float pictureWidth = available * 960 / 660;
-            var picture = new Rect(panel.center.x - pictureWidth / 2, panel.y + 49, pictureWidth, available);
+            var picture = new Rect(model.center.x - pictureWidth * .5f, model.center.y - available * .5f, pictureWidth, available);
             GUI.DrawTexture(picture, preview.Texture, ScaleMode.StretchToFill, false);
             if (!paused) preview.HandlePointer(picture, out _);
-            var note = new Rect(panel.x + 17, picture.yMax + 8, width - 34, 62);
+            var note = new Rect(model.xMax + 24, model.y + 47, sideWidth, 160);
+            GUI.Label(new Rect(note.x, model.y, sideWidth, 38), repairView == RepairView.Spares ? "Contenido" : "Referencia", titleStyle);
+            GUI.Label(new Rect(model.x, model.yMax + 6, model.width, 26), "Arrastra para girar · Rueda para acercar", inspectionHint);
+            if (InspectionButton(new Rect(model.x, panel.yMax - 45, 147, 35), "Centrar vista")) preview.ResetView();
             if (repairView == RepairView.Spares)
                 GUI.Label(note, repair.ClueRead ? $"La caja está vacía. {repairDefinition.Clue}" :
-                    "La caja está vacía. Diagnostica el fusible abierto para registrar la nota de reposición.", labelStyle);
+                    "La caja está vacía. Diagnostica el fusible abierto para registrar la nota de reposición.", inspectionText);
             else
             {
                 GUI.Label(new Rect(note.x, note.y, note.width, 26), "Gira la pieza para leer la referencia impresa.", noteStyle);
-                if (GUI.Button(new Rect(note.x, note.y + 28, 134, 27), "Volver a tareas", MaintenanceUi.ButtonStyle))
+                if (InspectionButton(new Rect(note.x, note.y + 56, 150, 39), "Volver a tareas"))
                     ShowRepairView(RepairView.Journal);
             }
         }

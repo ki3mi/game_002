@@ -53,19 +53,29 @@ namespace EcoElectry.Unity.Survival
         private string inspectedPart;
         private string aimedPart;
         private Levels.WorkshopTraining fieldEquipment;
+        private Levels.Level01Maintenance corridorMaintenance;
 
         internal bool IsReady => isActiveAndEnabled && explorer != null && explorer.isActiveAndEnabled && session != null;
         internal bool BlocksExplorerInput => IsReady && (externalMenu || paused || loading || session.IsDefeated || Inspecting);
         internal Transform UncollectedFlashlight => !equipped && workshopFlashlight != null ? workshopFlashlight.transform : null;
         internal bool WorkshopLightOn => WorkshopFlashlightHeld && session?.HasBeam == true;
         internal bool WorkshopFlashlightHeld => equipped && flashlightHeld;
+        internal bool WorkshopCameraEquipped => workshopCameraEquipped;
+        internal int FieldTubeCount => fieldEquipment?.FieldTubeCount ?? 0;
+        internal bool StoreFieldTube(GameObject model) => fieldEquipment?.StoreFieldTube(model) == true;
+        internal bool UseFieldTube() => fieldEquipment?.UseFieldTube() == true;
+        internal void StowFieldTool() => fieldEquipment?.StowFieldTool();
         internal GameObject WorkshopFlashlightModel => inspectionModels?.HeldFlashlight;
         internal GameObject WorkshopCellModel => inspectionModels?.Cell;
         internal void SetWorkshopCameraEquipped(bool value) => workshopCameraEquipped = value;
         internal void AddWorkshopFuses(int quantity) => session.AddWorkshopFuses(quantity);
+        internal void ShowWorkshopNotice(string message) => Notify(message);
         internal bool WorkshopLightTried => tutorialLightTried;
         internal bool WorkshopBatteriesMounted => tutorialMounted;
         internal int WorkshopReserve => session?.Inventory.Count ?? 0;
+        internal int WorkshopFuseCount => session?.WorkshopFuseCount ?? 0;
+        internal bool CollectedDepartureBattery =>
+            session?.HasCollected($"{gameObject.scene.path}/level00-taller-caja-bateria") == true;
         internal bool ClosedWorkshopInspectionThisFrame => closedWorkshopInspectionAt == Time.frameCount;
         private bool Inspecting => session.IsInspecting || openCase != null || inspectedPart != null || repairView != RepairView.None;
 
@@ -124,6 +134,9 @@ namespace EcoElectry.Unity.Survival
             if (!IsReady) return;
             if (!tutorialMode && (gameObject.scene.name == "Level01" || gameObject.scene.name == "Level02"))
                 fieldEquipment = Levels.WorkshopTraining.RestoreEquipment(explorer,this);
+            if (gameObject.scene.name == "Level01")
+                corridorMaintenance = GetComponentInChildren<Levels.Level01Maintenance>() ??
+                    transform.root.GetComponentInChildren<Levels.Level01Maintenance>();
             if (WorkshopFlashlightHeld) explorer.EquipFlashlight(inspectionModels.HeldFlashlight);
             explorer.PresentBeam(WorkshopLightOn);
         }
@@ -240,7 +253,7 @@ namespace EcoElectry.Unity.Survival
             if (explorer.PrologueControlsRestricted) return;
             if (!tutorialMode || session.IsInspecting)
                 session.Advance(Time.deltaTime, settings.SecondsPerBattery, fearRules, paused || loading,
-                    trackFear: !tutorialMode && flashlightMode == FlashlightMode.Survival);
+                    trackFear: corridorMaintenance == null && !tutorialMode && flashlightMode == FlashlightMode.Survival);
             explorer.PresentBeam(WorkshopLightOn);
             aimedBattery = null;
             aimedCase = null;

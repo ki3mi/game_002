@@ -60,6 +60,7 @@ namespace EcoElectry.Unity.Levels
         private Camera walkingView;
         private IntroductionGuard guard;
         private WorkshopTraining training;
+        private SchoolEntranceTransition schoolEntrance;
         private IntroductionVhs vhs;
         private WorkshopInduction induction;
         private HorrorCorridorExplorer walkingExplorer;
@@ -125,6 +126,16 @@ namespace EcoElectry.Unity.Levels
                 tutorialModels, tutorialPreviewMaterial);
             training = workshopRoom?.GetComponent<WorkshopTraining>();
             training?.Bind(arrival.Walker.GetComponent<HorrorCorridorExplorer>(), workshopTutorial, guilleCall);
+            Transform entranceMarker = null;
+            foreach (GameObject root in gameObject.scene.GetRootGameObjects())
+            {
+                entranceMarker = System.Array.Find(root.GetComponentsInChildren<Transform>(true),
+                    candidate => candidate.name == "Level1Door");
+                if (entranceMarker != null) break;
+            }
+            if (entranceMarker != null)
+                schoolEntrance = new SchoolEntranceTransition(entranceMarker,
+                    workshopRoom?.GetComponentInChildren<MaintenanceSupplyPanel>(true)?.SchoolScene);
             Transform videoBench = workshopRoom?.Find("Banco de trabajo y vídeo");
             induction = new WorkshopInduction(Resources.Load<TextAsset>("Level00/Black_Cues"), training?.Recordings,
                 videoBench?.Find("Televisor CRT"));
@@ -175,6 +186,11 @@ namespace EcoElectry.Unity.Levels
             if (destination < 0) return;
             SetCheatsOpen(false);
             if (destination == IntroductionDevelopmentMenu.ChangeView) walkingExplorer.TogglePerspective();
+            else if (destination == IntroductionDevelopmentMenu.SkipTutorial)
+            {
+                JumpTo(2);
+                training?.SkipTutorial();
+            }
             else if (destination != IntroductionDevelopmentMenu.Close) JumpTo(destination);
         }
 
@@ -235,7 +251,7 @@ namespace EcoElectry.Unity.Levels
             {
                 induction?.Stop();
                 vhs?.JumpToTutorial(true);
-                training?.EndGuidedSession();
+                training?.EndGuidedSession(finished:false);
                 StartWorkshopTraining();
             }
         }
@@ -351,7 +367,12 @@ namespace EcoElectry.Unity.Levels
                         induction.Tick(vhs,training,guilleCall,true);
                     }
                 }
-                if (walkingView != null) training?.Tick(walkingView, guilleCall.Waypoint, !cheatsOpen);
+                if (walkingView != null)
+                {
+                    training?.Tick(walkingView, guilleCall.Waypoint, !cheatsOpen && schoolEntrance?.Entering != true);
+                    if (!cheatsOpen && training?.Completed == true && walkingExplorer != null)
+                        schoolEntrance?.Tick(walkingExplorer, guilleCall.Waypoint, training, workshopTutorial);
+                }
             }
 
             if (motor.enabled)

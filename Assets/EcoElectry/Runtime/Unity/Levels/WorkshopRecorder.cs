@@ -28,12 +28,14 @@ namespace EcoElectry.Unity.Levels
         private readonly string folder;
         private readonly float startedAt;
         private int shots;
+        internal (string Folder, float Started, int Shots) State => (folder,startedAt,shots);
 
-        internal WorkshopRecorder(Transform parent, Camera view)
+        internal WorkshopRecorder(Transform parent, Camera view, (string Folder, float Started, int Shots)? previous = null)
         {
             this.view = view;
-            startedAt = Time.unscaledTime;
-            folder = Path.Combine(EvidenceRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
+            startedAt = previous?.Started ?? Time.unscaledTime;
+            folder = previous?.Folder ?? Path.Combine(EvidenceRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
+            shots = previous?.Shots ?? 0;
             overlay = MaintenanceUi.CanvasFor(parent, "Monitor de la cámara de casco", 17);
             Shader shader = Resources.Load<Shader>("WorkshopUi/Camcorder");
             if (shader != null && view != null)
@@ -61,7 +63,7 @@ namespace EcoElectry.Unity.Levels
                 503,42,26,TextAnchor.MiddleRight);
             Label("Evidencia","[K]  Guardar evidencia",Vector2.right,-FrameSide-532,FrameBottom+17,
                 503,42,28,TextAnchor.MiddleRight,true);
-            Record("Cámara de casco conectada");
+            if (!previous.HasValue) Record("Cámara de casco conectada");
         }
 
         internal void Tick(bool visible, bool radio)

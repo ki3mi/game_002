@@ -47,7 +47,7 @@ namespace EcoElectry.Unity.Survival
 
         private void PrepareStyles()
         {
-            if (titleStyle != null) return;
+            if (titleStyle != null && titleStyle.fontSize == 29) return;
             titleStyle = new GUIStyle(GUI.skin.label) { font = MaintenanceUi.PrintFont, fontSize = 29, alignment = TextAnchor.MiddleLeft };
             titleStyle.normal.textColor = Ink;
             labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true };
@@ -74,7 +74,7 @@ namespace EcoElectry.Unity.Survival
             float visorScale = Mathf.Min(Screen.width / 1600f, Screen.height / 900f);
             float bottom = Screen.height - (workshopCameraEquipped ? 151f * visorScale : 106f);
             float margin = workshopCameraEquipped ? (Levels.WorkshopRecorder.FrameSide+23f) * visorScale : 29f;
-            if (!tutorialMode || workshopCameraEquipped) DrawBatteryStatus(bottom,margin);
+            if (workshopCameraEquipped || !tutorialMode && corridorMaintenance == null) DrawBatteryStatus(bottom,margin);
             if (tutorialMode)
             {
                 string task = !tutorialMounted ? "I  Estuche · selecciona la linterna para montar la batería." :
@@ -99,7 +99,7 @@ namespace EcoElectry.Unity.Survival
             }
 
             if (paused || Inspecting || explorer.IsImageMenuOpen) return;
-            if (repair != null)
+            if (repair != null && corridorMaintenance == null)
             {
                 MaintenanceUi.ShadowLabel(new Rect(29, bottom - 31, 355, 25),
                     repair.Completed ? "[J]  Caja de fusibles reparada" : "[J]  Caja de fusibles", labelStyle);
@@ -131,7 +131,8 @@ namespace EcoElectry.Unity.Survival
                 Paint(new Rect(battery.xMax, battery.y + 3, 2, 4), Muted);
             }
             MaintenanceUi.ShadowLabel(new Rect(margin, bottom + 56, 260, 25),
-                tutorialMode ? "[F] Luz    [I] Estuche" : $"[F] Luz    [I] Repuestos ({session.Inventory.Count})", labelStyle);
+                tutorialMode || fieldEquipment != null ? "[F] Luz    [I] Estuche" :
+                    $"[F] Luz    [I] Repuestos ({session.Inventory.Count})", labelStyle);
         }
 
         private void DrawAction(string prompt)

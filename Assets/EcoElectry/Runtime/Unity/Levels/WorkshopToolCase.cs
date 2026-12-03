@@ -229,7 +229,13 @@ namespace EcoElectry.Unity.Levels
                     image.texture = models.Thumbnail(owner.PreviewModel(item), item.Id);
                     image.enabled = image.texture != null;
                     image.raycastTarget = false;
-                    string shortName = item.Id == "baterias" ? "Repuesto" : item.Label;
+                    string shortName = item.Id switch
+                    {
+                        "baterias" => "Repuesto",
+                        "proteccion-2" => "Botas",
+                        "camara" => "Cámara",
+                        _ => item.Label
+                    };
                     Label(slot, amount > 1 ? $"{shortName} ×{amount}" : shortName,
                         6, 1, spacing - 17, 31, spacing < 150 ? 16 : 18, Paper, align: TextAnchor.MiddleCenter);
                     var button = slot.gameObject.AddComponent<Button>();

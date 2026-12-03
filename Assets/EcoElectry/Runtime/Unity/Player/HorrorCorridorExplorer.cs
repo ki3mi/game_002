@@ -88,6 +88,7 @@ namespace EcoElectry.Unity.Player
             Cursor.lockState == CursorLockMode.Locked && !IsImageMenuOpen && !IsUsingSurvivalMenu && !IsPrologueOpening;
         internal bool IsImageMenuOpen => brightness?.IsOpen == true;
         internal Camera WorkshopView => view;
+        internal bool OnWorkshopLadder { get; set; }
 
         internal void SetWorkshopCamera(bool mounted)
         {
@@ -242,7 +243,7 @@ namespace EcoElectry.Unity.Player
         {
             walkIntent = Vector3.zero;
             jumpContactThisFrame = false;
-            if (IsPrologueOpening || IsUsingSurvivalMenu || dressing > .001f)
+            if (IsPrologueOpening || IsUsingSurvivalMenu || dressing > .001f && !OnWorkshopLadder)
             {
                 velocity = Vector3.zero;
                 groundVelocity = Vector3.zero;
@@ -293,6 +294,7 @@ namespace EcoElectry.Unity.Player
             if (GamePreferences.Read(GamePreferences.Invert, 0) != 0) delta.y = -delta.y;
             transform.Rotate(0f, delta.x, 0f);
             pitch = Mathf.Clamp(pitch - delta.y, -85f, 85f);
+            if (OnWorkshopLadder) return;
             bool canSprint = !PrologueControlsRestricted;
             bool toggle = canSprint && GamePreferences.Read(GamePreferences.Sprint, 0) != 0;
             if (toggle && sprint?.WasPressedThisFrame() == true) sprintLatched = !sprintLatched;
@@ -519,6 +521,22 @@ namespace EcoElectry.Unity.Player
 
         internal void CarryProp(Transform surface) => presentation?.CarryProp(surface);
 
+        internal void MoveOnWorkshopLadder(Vector3 position) => body.Move(position - transform.position);
+
+        internal void SetFieldFatigue(Vector3 pose) => fieldFatigue = pose;
+        private Vector3 fieldFatigue;
+        private bool fieldCinematic;
+
+        internal void BeginFieldFall()
+        {
+            RestoreFirstPerson();
+            fieldCinematic = true;
+            schoolAmbience?.Stop();
+            presentation?.BeginFieldFall();
+        }
+
+        internal void PoseFieldFall(float progress) => presentation?.PoseFieldFall(progress);
+
         internal void SetPracticeGrip(HandGripKind kind, Transform surface = null) => presentation?.SetPracticeGrip(kind, surface);
 
         internal void ShowHeldItem(GameObject model) => presentation?.HoldItem(model, flashlight: false);
@@ -543,10 +561,10 @@ namespace EcoElectry.Unity.Player
 
         internal void PresentBody()
         {
-            if (!isActiveAndEnabled || view == null || !view.isActiveAndEnabled) return;
+            if (fieldCinematic || !isActiveAndEnabled || view == null || !view.isActiveAndEnabled) return;
             bool canAnimate = survival?.BlocksExplorerInput != true && !IsImageMenuOpen;
             if (presentation != null)
-                presentation.FatiguePose = PrologueControlsRestricted ? prologue.FatiguePose : Vector3.zero;
+                presentation.FatiguePose = PrologueControlsRestricted ? prologue.FatiguePose : fieldFatigue;
             if (presentation?.LampEmitter != null)
                 presentation.LampAimPoint = FlashlightAimPoint();
             presentation?.Tick(canAnimate ? groundVelocity : Vector3.zero, canAnimate ? walkIntent : Vector3.zero,
@@ -616,6 +634,7 @@ namespace EcoElectry.Unity.Player
 
         internal void PresentBeam(bool enabled)
         {
+            enabled &= !fieldCinematic;
             if (flashlight == null || flashlight.enabled == enabled) return;
             flashlight.enabled = enabled;
             flashlight.intensity = flashlightIntensity;
@@ -668,8 +687,8 @@ namespace EcoElectry.Unity.Player
             eyes.SetLocalPositionAndRotation(Vector3.up * height + horizontal, rotation);
             if (!thirdPerson)
             {
-                float fatigueRoll = !MaintenanceUi.ReducedMotion && PrologueControlsRestricted && !IsImageMenuOpen
-                    ? prologue.FatiguePose.z * .32f : 0f;
+                float fatigueRoll = !MaintenanceUi.ReducedMotion && !IsImageMenuOpen
+                    ? (PrologueControlsRestricted ? prologue.FatiguePose.z : fieldFatigue.z) * .32f : 0f;
                 view.transform.SetPositionAndRotation(eyes.position, eyes.rotation * Quaternion.Euler(0f, 0f, fatigueRoll));
                 return;
             }
