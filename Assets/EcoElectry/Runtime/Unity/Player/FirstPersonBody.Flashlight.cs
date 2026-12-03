@@ -4,80 +4,149 @@ namespace EcoElectry.Unity.Player
 {
     internal sealed partial class FirstPersonBody
     {
+        private const float LampClearance = .008f;
+        private const float MaxLampRetraction = .34f;
+        private const float LampReleaseDelay = .10f;
         private readonly Collider[] lampOverlaps = new Collider[12];
         private readonly RaycastHit[] lampSweep = new RaycastHit[12];
         private Vector3 lampBoundsCenter, lampBoundsExtents, lastLampCenter;
         private bool hasLampClearance;
-        private float lampRetraction;
+        private float lampRetraction, lampReleaseTime, lampRecoveryTime;
+
+        private readonly struct LampPose
+        {
+            internal readonly Vector3 Goal, Elbow, Direction, Center;
+            internal readonly Quaternion Frame;
+
+            internal LampPose(Vector3 goal, Vector3 elbow, Vector3 direction, Vector3 wrist, Vector3 boundsCenter, Vector3 back)
+            {
+                Goal = goal;
+                Elbow = elbow;
+                Direction = direction;
+                Frame = HandFrame(direction, back);
+                Center = wrist + Frame * boundsCenter;
+            }
+        }
 
         private void AimHeldLamp(Hand hand, ref Vector3 goal, ref Vector3 elbow, Vector3 back,
             ref Vector3 direction, float lookDown, float dt)
         {
             Vector3 emitterOffset = flashlightSocket.InverseTransformPoint(LampEmitter.position);
-            Vector3 withdraw = -camera.forward;
-            // Move the whole arm back against an obstruction. Ease the extension once it is free.
-            lampRetraction = Mathf.MoveTowards(lampRetraction, 0f, dt * .7f);
-            float retraction = lampRetraction;
-            bool found = false;
-            Quaternion orientation = HandFrame(lampAimDirection, back);
-            Vector3 desired = lampAimDirection;
-            Vector3 clearGoal = goal;
-            Vector3 clearElbow = elbow;
-            for (int attempt = 0; attempt < 7; attempt++, retraction += .048f)
+            Vector3 withdraw = Vector3.Slerp(-camera.forward, -player.forward, thirdPersonCarry);
+            Vector3 wristGoal = goal;
+            Vector3 elbowHint = elbow;
+            Vector3 aimFrom = HandFrame(lampAimDirection, back) * emitterOffset;
+            LampPose Predict(float distance) => PredictLampPose(hand, wristGoal + withdraw * distance, elbowHint,
+                back, aimFrom, lookDown, dt);
+
+            LampPose pose = Predict(lampRetraction);
+            bool found = !LampTouchesSolid(pose);
+            if (!found)
             {
-                clearGoal = goal + withdraw * retraction;
-                hand.limb.Predict(clearGoal, elbow, out _, out Vector3 wrist);
-                Vector3 aim = LampAimPoint - wrist - orientation * emitterOffset;
-                if (Vector3.Dot(aim, camera.forward) < .06f) aim = camera.forward;
-                desired = Vector3.Slerp(lampAimDirection, aim.normalized, 1f - Mathf.Exp(-24f * dt));
-                Vector3 naturalElbow = wrist - desired * hand.limb.LowerLength - hand.limb.Upper.position;
-                Vector3 outside = -player.right;
-                naturalElbow += outside * Mathf.Max(0f, .055f - Vector3.Dot(naturalElbow, outside));
-                clearElbow = Vector3.Slerp(elbow, naturalElbow.normalized, Mathf.Lerp(.36f, .92f, lookDown));
-                hand.limb.Predict(clearGoal, clearElbow, out Vector3 joint, out wrist);
-                // Bound wrist flexion by redirecting the elbow first, then keeping any remaining bend within range.
-                desired = Vector3.RotateTowards((wrist - joint).normalized, desired, 48f * Mathf.Deg2Rad, 0f);
-                Quaternion frame = HandFrame(desired, back);
-                Vector3 center = wrist + frame * lampBoundsCenter;
-                if (LampTouchesSolid(center, frame)) continue;
-                lastLampCenter = center;
-                found = true;
-                break;
+                lampReleaseTime = 0f;
+                float blocked = lampRetraction;
+                const float probeSpacing = .04f;
+                while (blocked < MaxLampRetraction)
+                {
+                    float clear = Mathf.Min(blocked + probeSpacing, MaxLampRetraction);
+                    LampPose candidate = Predict(clear);
+                    if (LampTouchesSolid(candidate))
+                    {
+                        blocked = clear;
+                        continue;
+                    }
+                    pose = candidate;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float mid = (blocked + clear) * .5f;
+                        candidate = Predict(mid);
+                        if (LampTouchesSolid(candidate)) blocked = mid;
+                        else
+                        {
+                            clear = mid;
+                            pose = candidate;
+                        }
+                    }
+                    lampRetraction = clear;
+                    found = true;
+                    break;
+                }
+            }
+            else if (lampRetraction > 0f)
+            {
+                // Probe ahead of the intended release. A resting object should stay at contact
+                // while camera sway or numerical noise only clears a few millimeters.
+                LampPose forwardProbe = Predict(Mathf.Max(0f, lampRetraction - .022f));
+                bool releaseClear = !LampTouchesSolid(forwardProbe);
+                lampReleaseTime = releaseClear ? lampReleaseTime + dt : 0f;
+                if (lampReleaseTime >= LampReleaseDelay)
+                {
+                    float release = Mathf.MoveTowards(lampRetraction, 0f, dt * .55f);
+                    LampPose candidate = Predict(release);
+                    if (!LampTouchesSolid(candidate))
+                    {
+                        lampRetraction = release;
+                        pose = candidate;
+                    }
+                }
             }
 
-            // A cramped corner can leave no room for the object at all. Keep the beam off while holstered.
-            if (lamp.activeSelf != found) lamp.SetActive(found);
+            // Keep the beam off when there's no reachable pose outside solid scenery.
+            lampRecoveryTime = found ? Mathf.Min(LampReleaseDelay, lampRecoveryTime + dt) : 0f;
+            bool visible = found && (lamp.activeSelf || lampRecoveryTime >= LampReleaseDelay);
+            if (lamp.activeSelf != visible) lamp.SetActive(visible);
             hasLampClearance = found;
-            lampRetraction = found ? retraction : .29f;
-            goal = clearGoal;
-            elbow = clearElbow;
-            direction = lampAimDirection = desired;
+            goal = pose.Goal;
+            elbow = pose.Elbow;
+            if (!found) return;
+            lastLampCenter = pose.Center;
+            direction = lampAimDirection = pose.Direction;
         }
 
-        private bool LampTouchesSolid(Vector3 center, Quaternion frame)
+        private LampPose PredictLampPose(Hand hand, Vector3 goal, Vector3 elbow, Vector3 back,
+            Vector3 emitterOffset, float lookDown, float dt)
         {
-            int count = Physics.OverlapBoxNonAlloc(center, lampBoundsExtents, lampOverlaps, frame,
+            hand.limb.Predict(goal, elbow, out _, out Vector3 wrist);
+            Vector3 aim = LampAimPoint - wrist - emitterOffset;
+            if (Vector3.Dot(aim, camera.forward) < .06f) aim = camera.forward;
+            Vector3 lowered = -player.up + player.forward * .45f;
+            Vector3 outsideAim = Vector3.Slerp(lowered.normalized, aim.normalized, .70f);
+            aim = Vector3.Slerp(aim.normalized, outsideAim, thirdPersonCarry);
+            Vector3 direction = Vector3.Slerp(lampAimDirection, aim, 1f - Mathf.Exp(-17f * dt));
+            Vector3 naturalElbow = wrist - direction * hand.limb.LowerLength - hand.limb.Upper.position;
+            Vector3 outside = -player.right;
+            naturalElbow += outside * Mathf.Max(0f, .055f - Vector3.Dot(naturalElbow, outside));
+            elbow = Vector3.Slerp(elbow, naturalElbow.normalized, Mathf.Lerp(.36f, .92f, lookDown));
+            hand.limb.Predict(goal, elbow, out Vector3 joint, out wrist);
+            direction = Vector3.RotateTowards((wrist - joint).normalized, direction, 33f * Mathf.Deg2Rad, 0f);
+            return new LampPose(goal, elbow, direction, wrist, lampBoundsCenter, back);
+        }
+
+        private bool LampTouchesSolid(LampPose pose)
+        {
+            Vector3 extents = lampBoundsExtents + Vector3.one * LampClearance;
+            int count = Physics.OverlapBoxNonAlloc(pose.Center, extents, lampOverlaps, pose.Frame,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             Collider[] overlaps = lampOverlaps;
             if (count == overlaps.Length)
             {
-                overlaps = Physics.OverlapBox(center, lampBoundsExtents, frame, Physics.DefaultRaycastLayers,
+                overlaps = Physics.OverlapBox(pose.Center, extents, pose.Frame, Physics.DefaultRaycastLayers,
                     QueryTriggerInteraction.Ignore);
                 count = overlaps.Length;
             }
             for (int i = 0; i < count; i++)
                 if (!overlaps[i].transform.IsChildOf(player)) return true;
 
-            Vector3 movement = center - lastLampCenter;
+            Vector3 movement = pose.Center - lastLampCenter;
             float distance = movement.magnitude;
             if (!hasLampClearance || distance < .005f || distance > .65f) return false;
             Vector3 direction = movement / distance;
-            int hits = Physics.BoxCastNonAlloc(lastLampCenter, lampBoundsExtents, direction, lampSweep, frame,
+            int hits = Physics.BoxCastNonAlloc(lastLampCenter, lampBoundsExtents, direction, lampSweep, pose.Frame,
                 distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             RaycastHit[] sweep = lampSweep;
             if (hits == sweep.Length)
             {
-                sweep = Physics.BoxCastAll(lastLampCenter, lampBoundsExtents, direction, frame, distance,
+                sweep = Physics.BoxCastAll(lastLampCenter, lampBoundsExtents, direction, pose.Frame, distance,
                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                 hits = sweep.Length;
             }

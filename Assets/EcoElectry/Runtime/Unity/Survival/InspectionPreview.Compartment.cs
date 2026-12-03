@@ -32,6 +32,9 @@ namespace EcoElectry.Unity.Survival
         private readonly Transform[] cableEnds = new Transform[2];
         private Transform[] tray;
         private Transform workspace;
+        private Transform flashlightLid;
+        private Quaternion lidClosedRotation, lidOpenRotation;
+        private float lidOpening;
         private Transform movingCell;
         private Transform destination;
         private Vector3 startPosition;
@@ -46,7 +49,17 @@ namespace EcoElectry.Unity.Survival
         {
             BeginModel(true);
             workspace = Group("Mesa de inspección", stage.transform, Vector3.zero);
-            Transform flashlight = Spawn(assets.Flashlight, model);
+            GameObject heldModel = InspectionModels.ClosedFlashlight;
+            Transform flashlight = Spawn(heldModel != null ? heldModel : assets.Flashlight, model);
+            Transform openLid = assets.Flashlight.transform.Find("Tapa abierta");
+            flashlightLid = heldModel != null && openLid != null ? flashlight.Find(openLid.name) : null;
+            if (flashlightLid != null)
+            {
+                lidClosedRotation = flashlightLid.localRotation;
+                lidOpenRotation = openLid.localRotation;
+                lidOpening = Bootstrap.MaintenanceUi.ReducedMotion ? 1f : 0f;
+                UpdateFlashlightLid(0f);
+            }
             HitBox(flashlight, new Vector3(.23f, -.148f, 0), new Vector3(1.57f, .28f, .92f));
             for (int i = 0; i < seats.Length; i++)
             {
@@ -123,6 +136,7 @@ namespace EcoElectry.Unity.Survival
 
         public void UpdateCompartment(BatteryInspection inspection, BatteryCell selected, float seconds)
         {
+            UpdateFlashlightLid(seconds);
             if (movingCell != null)
             {
                 transferTime += seconds;
@@ -147,6 +161,15 @@ namespace EcoElectry.Unity.Survival
                 SetColor(seatMarkers[i], selected != null && inspection.Slots[i] == null ? Selected : Marking);
             for (int i = 0; i < probes.Length; i++)
                 FollowContact(inspection.Meter, i, seconds);
+        }
+
+        private void UpdateFlashlightLid(float seconds)
+        {
+            if (flashlightLid == null) return;
+            lidOpening = Mathf.MoveTowards(lidOpening, 1f, seconds / .34f);
+            float t = Mathf.SmoothStep(0f, 1f, lidOpening);
+            flashlightLid.localRotation = Quaternion.Slerp(lidClosedRotation, lidOpenRotation, t);
+            if (lidOpening >= 1f) flashlightLid = null;
         }
 
         private void FollowContact(BatteryMeter meter, int index, float seconds)

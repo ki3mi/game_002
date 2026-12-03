@@ -12,8 +12,8 @@ namespace EcoElectry.Unity.Levels
         private const float GripRange = .80f;
         // Approach the right edge from behind it. Socket up is the back of the hand, so the thumb
         // lies over the label and the other fingers can support the cassette from underneath.
-        private static readonly Vector3 GripOffset = new(.151f, .004f, -.069f);
         private static readonly Quaternion GripRotation = Quaternion.LookRotation(new Vector3(-.34f, 0f, 1f), Vector3.right);
+        private static readonly Vector3 GripOffset = new Vector3(.151f, .004f, -.069f) + GripRotation * Vector3.up * .008f;
         private static readonly Quaternion HoldTilt = Quaternion.Euler(-42f, -12f, -11f);
         private readonly Transform cassette;
         private readonly Transform deck;
@@ -158,14 +158,17 @@ namespace EcoElectry.Unity.Levels
             Transform hand = explorer?.PropGrip;
             if (state == State.Reaching)
             {
-                if (hand == null || !WithinGripRange(explorer, benchGrip.position) || Advance(.70f) >= 1f)
+                if (hand == null || !WithinGripRange(explorer, benchGrip.position))
                 {
                     state = State.OnBench;
                     return;
                 }
-                explorer.FollowProp(benchGrip);
+                explorer.FollowProp(benchGrip, surface: shell);
+                float approach = Advance(.85f);
                 if (elapsed >= .16f && Vector3.Distance(hand.position, benchGrip.position) <= .105f)
                     PickUp(hand);
+                else if (approach >= 1f)
+                    state = State.OnBench;
                 return;
             }
 
@@ -174,7 +177,7 @@ namespace EcoElectry.Unity.Levels
                 float t = Advance(.34f);
                 if (hand != null)
                 {
-                    explorer.CarryProp();
+                    explorer.CarryProp(tape);
                     float eased = Mathf.SmoothStep(0f, 1f, t);
                     Quaternion heldRotation = Quaternion.Inverse(GripRotation);
                     tape.SetLocalPositionAndRotation(Vector3.Lerp(start.position, -(heldRotation * GripOffset), eased),
@@ -194,7 +197,7 @@ namespace EcoElectry.Unity.Levels
                 }
                 float t = Advance(.44f);
                 MoveTape(start, SlotPose(-.135f), t, Vector3.up * .058f);
-                explorer?.FollowProp(tapeGrip);
+                explorer?.FollowProp(tapeGrip, surface: tape);
                 if (t >= 1f) Begin(State.Inserting);
                 return;
             }
@@ -203,7 +206,7 @@ namespace EcoElectry.Unity.Levels
             {
                 float t = Advance(.48f);
                 MoveTape(start, SlotPose(0.103f), t, Vector3.zero);
-                if (t < .70f) explorer?.FollowProp(tapeGrip);
+                if (t < .70f) explorer?.FollowProp(tapeGrip, surface: tape);
                 float open = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.04f, 0.30f, t));
                 float close = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.80f, 1f, t));
                 flap.localRotation = Quaternion.Euler(-82f * open * (1f - close), 0f, 0f);
@@ -213,7 +216,7 @@ namespace EcoElectry.Unity.Levels
 
             if (state == State.Holding)
             {
-                if (hand != null) explorer.CarryProp();
+                if (hand != null) explorer.CarryProp(tape);
                 else
                 {
                     Pose held = HeldPose(view, eyes);
@@ -244,7 +247,7 @@ namespace EcoElectry.Unity.Levels
                 return;
             }
             prompt = take ? "E  Recoger cinta VHS" : "E  Insertar cinta VHS";
-            if (take) explorer?.FollowProp(benchGrip);
+            if (take && explorer?.IsThirdPerson == false) explorer.FollowProp(benchGrip, surface: shell);
             if (Keyboard.current?.eKey.wasPressedThisFrame != true) return;
             HidePrompt();
             if (take)

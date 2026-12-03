@@ -579,6 +579,7 @@ GameObject:
   - component: {fileID: 8896044419059159798}
   - component: {fileID: 2109484692073310112}
   - component: {fileID: 6431212812603542600}
+  - component: {fileID: 8474281293584601363}
   m_Layer: 0
   m_Name: PlayerFemale
   m_TagString: Untagged
@@ -5116,3 +5117,17 @@ Transform:
   - {fileID: 3435261305328526028}
   m_Father: {fileID: 5585007578974782766}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8474281293584601363
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1238483489387631688}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4043f5fc1fc248cdacbf3d92c3cde44d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Player.PlayerArmDynamics
+  elbowDamping: 5.0
+  gravityInfluence: 0.72

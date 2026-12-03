@@ -12,18 +12,23 @@ namespace EcoElectry.Unity.Player
         void DelegateHeldArm(Transform upperArm);
     }
 
+    public interface IProceduralGripLimits
+    {
+        void DelegateGripDigits(Transform leftPalm, Transform rightPalm);
+    }
+
     internal sealed class ProceduralLimb
     {
         internal readonly Transform Upper, Lower, Tip;
 
         private readonly Quaternion upperRest, lowerRest, tipRest, tipFacing;
         private readonly Vector3 upperAxis, lowerAxis;
-        private readonly float upperLength, lowerLength;
+        private readonly float upperLength, lowerLength, extensionMargin;
         internal float Reach => upperLength + lowerLength;
         internal float UpperLength => upperLength;
         internal float LowerLength => lowerLength;
 
-        internal ProceduralLimb(Transform upper, Transform lower, Transform tip, Quaternion facing)
+        internal ProceduralLimb(Transform upper, Transform lower, Transform tip, Quaternion facing, float extensionMargin = .004f)
         {
             Upper = upper;
             Lower = lower;
@@ -36,6 +41,7 @@ namespace EcoElectry.Unity.Player
             lowerAxis = lower.InverseTransformDirection((tip.position - lower.position).normalized);
             upperLength = Vector3.Distance(upper.position, lower.position);
             lowerLength = Vector3.Distance(lower.position, tip.position);
+            this.extensionMargin = extensionMargin;
         }
 
         internal void Solve(Vector3 goal, Vector3 bend, Quaternion facing)
@@ -57,7 +63,7 @@ namespace EcoElectry.Unity.Player
             Vector3 direction = ray.sqrMagnitude > .000001f ? ray.normalized : Upper.TransformDirection(upperAxis);
 
             float distance = Mathf.Clamp(ray.magnitude,
-                Mathf.Abs(upperLength - lowerLength) + .004f, upperLength + lowerLength - .004f);
+                Mathf.Abs(upperLength - lowerLength) + .004f, Reach - extensionMargin);
             Vector3 side = Vector3.ProjectOnPlane(bend, direction).normalized;
             if (side.sqrMagnitude < .01f) side = Vector3.ProjectOnPlane(Upper.up, direction).normalized;
             if (side.sqrMagnitude < .01f) side = Vector3.ProjectOnPlane(Upper.right, direction).normalized;

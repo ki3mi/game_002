@@ -24,6 +24,7 @@ namespace EcoElectry.Unity.Player
         private static readonly int RightElbow = Shader.PropertyToID("_BodyRightElbow");
         private static readonly int LeftWrist = Shader.PropertyToID("_BodyLeftWrist");
         private static readonly int RightWrist = Shader.PropertyToID("_BodyRightWrist");
+        private static readonly int BodyForward = Shader.PropertyToID("_BodyForward");
         private static readonly int BodyLining = Shader.PropertyToID("_BodyLining");
         // Half-extents of the larger shoe and work boot from the two playable rigs.
         private const float BootHalfWidth = .073f;
@@ -39,7 +40,7 @@ namespace EcoElectry.Unity.Player
             internal Vector3 crossingRoute, stepDirection;
             internal float clearance;
             internal Quaternion rotation, takeoffRotation, landingRotation;
-            internal float progress, duration, heelLift, swingRate, lastPlan;
+            internal float progress, duration, heelLift, heelSettle, swingRate, lastPlan;
             internal bool swinging, recovering, openingFromRest, turnPlacement;
         }
 
@@ -49,6 +50,13 @@ namespace EcoElectry.Unity.Player
             internal Transform[] fingers;
             internal Quaternion[] rests;
             internal Vector3[] curlAxes;
+            internal Vector3 thumbOppositionAxis;
+            internal float palmLength;
+            internal float swingAngle, swingVelocity;
+            internal readonly Vector3[] distalTips = new Vector3[5];
+            internal readonly Vector3[] splayAxes = new Vector3[5];
+            internal readonly GripContact gripContact = new();
+            internal float elbowFlex = 10f, elbowVelocity, wristLag, wristVelocity;
         }
 
         private readonly Transform player, camera, model, hips, chest;
@@ -60,6 +68,9 @@ namespace EcoElectry.Unity.Player
         private readonly Quaternion chestFacing;
         private readonly Foot leftFoot, rightFoot;
         private readonly Hand leftHand, rightHand;
+        private readonly IProceduralGripLimits gripLimits;
+        private readonly float elbowDamping, armGravityInfluence;
+        private readonly float armVariationSeed;
         private readonly RaycastHit[] groundHits = new RaycastHit[12];
         private readonly Collider[] ankleHits = new Collider[8];
         private readonly List<(SkinnedMeshRenderer Skin, Mesh Full, Mesh Cropped, Material[] Original, Material[] Near)> bodyMeshes = new();
@@ -75,24 +86,31 @@ namespace EcoElectry.Unity.Player
         internal Vector3 LampAimPoint { private get; set; }
         private Vector3 lampAimDirection;
         private Material lampLensMaterial;
-        private Transform propContact;
+        private Transform propContact, propContactSurface, carriedSurface;
+        private HandGripKind propContactGrip;
         private Transform reachAnchor;
         private Vector3 reachLocal, reachPoint, handTarget, handDirection, previousPosition, bodyDisplacement;
         private Action onContact;
         private Foot lastLanded, swing, nextDirectionalFoot;
         private int stepSide;
         private bool sideStep, firstDirectionalStep;
+        private Vector3 lateralGaitDirection;
+        private float travelSincePlant;
         private float doubleSupport, torsoYaw, groundGrace, transferReserve;
         private bool movingLastFrame;
         private Vector3 balanceOffset, reachOffset;
         private readonly Vector3 restEye;
         private float pelvisDrop, feetYaw, bodyYaw;
-        private float previousFacing, turnRate, turnRecovery;
+        private float previousFacing, turnRate, signedTurnRate, turnRecovery;
         private float gait, run, reachWeight, propHoldWeight, grip, bend, armPhase, contactTime, gestureUntil, carriedUntil;
         private float armPhaseVelocity;
-        private float fastRun, normalSprintSpeed, terrainAdjustment, leadCorrection;
+        private float armTravel;
+        private float thirdPersonCarry;
+        private Vector3 handBack;
+        private float fastRun, normalSprintSpeed, terrainAdjustment, leadCorrection, uphillStride;
         private bool wantsRun, wantsFastRun;
         private float jumpAnticipation, verticalSpeed, airWeight, airborneTime, landingTime, landingStrength;
+        private float hardLanding, landingBrace;
         private bool airborne, ledgeAirborne;
         private int focusFrame = -1, propFrame = -1, carryFrame = -1;
         private bool groundedPose, hasHandTarget, thirdPerson;
@@ -112,19 +130,35 @@ namespace EcoElectry.Unity.Player
             hipsRotationRest = hips.localRotation;
             chestRest = chest.localRotation;
             chestFacing = Quaternion.Inverse(chest.rotation) * player.rotation;
+            spine = avatar.GetBoneTransform(HumanBodyBones.Spine);
+            upperChest = avatar.GetBoneTransform(HumanBodyBones.UpperChest);
+            neck = avatar.GetBoneTransform(HumanBodyBones.Neck);
+            head = avatar.GetBoneTransform(HumanBodyBones.Head);
+            spineRest = spine != null ? spine.localRotation : Quaternion.identity;
+            upperChestRest = upperChest != null ? upperChest.localRotation : Quaternion.identity;
+            neckRest = neck != null ? neck.localRotation : Quaternion.identity;
+            headRest = head != null ? head.localRotation : Quaternion.identity;
+            neckFacing = neck != null ? Quaternion.Inverse(player.rotation) * neck.rotation : Quaternion.identity;
+            headFacing = head != null ? Quaternion.Inverse(player.rotation) * head.rotation : Quaternion.identity;
             leftFoot = MakeFoot(avatar, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot);
             rightFoot = MakeFoot(avatar, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot);
             foreach (var component in avatar.GetComponents<MonoBehaviour>())
             {
                 if (component is IProceduralLegLimits limits)
                     limits.DelegarPiernas(hips, leftFoot.limb.Upper, rightFoot.limb.Upper);
+                if (component is IProceduralGripLimits digits)
+                    gripLimits = digits;
             }
             leftHand = MakeHand(avatar, true);
             rightHand = MakeHand(avatar, false);
+            var armDynamics = avatar.GetComponent<PlayerArmDynamics>();
+            elbowDamping = armDynamics != null ? armDynamics.ElbowDamping : 4.8f;
+            armGravityInfluence = armDynamics != null ? armDynamics.GravityInfluence : .72f;
+            armVariationSeed = (model.GetEntityId().GetHashCode() & 1023) * .127f;
             flashlightSocket = GripSocket(leftHand, "Agarre de linterna");
             carrySocket = GripSocket(rightHand, "Agarre de objeto");
             propShoulderHeight = player.InverseTransformPoint(rightHand.limb.Upper.position).y;
-            HideHead(avatar.GetBoneTransform(HumanBodyBones.Neck));
+            HideHead(neck);
             avatar.enabled = false;
             restEye = player.InverseTransformPoint(chest.position);
         }
@@ -151,8 +185,12 @@ namespace EcoElectry.Unity.Player
             leftFoot.swinging = rightFoot.swinging = false;
             lastLanded = swing = nextDirectionalFoot = null;
             ResetRunningStride();
+            runTorsoWeight = runHeadNod = 0f;
+            runTorsoAngles = Vector3.zero;
             stepSide = 0;
             sideStep = firstDirectionalStep = false;
+            lateralGaitDirection = Vector3.zero;
+            travelSincePlant = 1f;
             pelvisDrop = feetYaw = torsoYaw = doubleSupport = groundGrace = transferReserve = 0f;
             previousFacing = bodyYaw = player.eulerAngles.y;
             turnRate = turnRecovery = footfallStrength = 0f;
@@ -163,23 +201,43 @@ namespace EcoElectry.Unity.Player
             focusFrame = propFrame = carryFrame = -1;
             reachWeight = propHoldWeight = grip = bend = gait = run = armPhase = gestureUntil = 0f;
             armPhaseVelocity = 0f;
-            fastRun = 0f;
+            armTravel = signedTurnRate = 0f;
+            ResetFreeArm(leftHand);
+            ResetFreeArm(rightHand);
+            hasLampClearance = false;
+            lampRetraction = lampReleaseTime = lampRecoveryTime = 0f;
+            leftGripWeight = rightGripWeight = 0f;
+            thirdPersonCarry = thirdPerson ? 1f : 0f;
+            fastRun = uphillStride = 0f;
             wantsRun = wantsFastRun = false;
             jumpAnticipation = verticalSpeed = airWeight = airborneTime = landingTime = landingStrength = 0f;
+            hardLanding = landingBrace = 0f;
             airborne = ledgeAirborne = false;
             onContact = null;
             if (carried != null) UnityEngine.Object.Destroy(carried);
             carried = null;
         }
 
+        internal static float HeavyLandingWeight(float impact) =>
+            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(6.4f, 10f, impact));
+
+        internal float LandingMovementScale => 1f - landingBrace * .68f;
+
         internal void SetVerticalMotion(float anticipation, bool inAir, float speed, float impact)
         {
             jumpAnticipation = anticipation;
             airborne = inAir;
             verticalSpeed = speed;
+            if (inAir)
+            {
+                hardLanding = landingBrace = landingStrength = 0f;
+                return;
+            }
             if (impact <= 2f) return;
             landingTime = 0f;
-            landingStrength = Mathf.Lerp(.053f, .133f, Mathf.InverseLerp(2f, 6f, impact));
+            hardLanding = HeavyLandingWeight(impact);
+            float kneeBend = Mathf.Lerp(.055f, .150f, Mathf.InverseLerp(2f, 6.4f, impact));
+            landingStrength = Mathf.Lerp(kneeBend, .30f, hardLanding);
         }
 
         internal void SetGaitOptions(bool sprint, bool fastSprint, float normalSpeed, float terrain, float lead)
@@ -225,6 +283,7 @@ namespace EcoElectry.Unity.Player
 
         internal void Dispose()
         {
+            armClothing?.Dispose();
             foreach (var entry in bodyMeshes) UnityEngine.Object.Destroy(entry.Cropped);
             foreach (var material in ditherMaterials.Values) UnityEngine.Object.Destroy(material);
             if (liningMesh != null) UnityEngine.Object.Destroy(liningMesh);
@@ -264,29 +323,35 @@ namespace EcoElectry.Unity.Player
             return true;
         }
 
-        internal void FollowProp(Transform prop)
+        internal void FollowProp(Transform prop, HandGripKind kind, Transform surface)
         {
             propContact = prop;
+            propContactGrip = kind;
+            propContactSurface = surface;
             propFrame = Time.frameCount;
         }
 
         internal Transform PropGrip => carrySocket;
 
-        internal void CarryProp() => carryFrame = Time.frameCount;
+        internal void CarryProp(Transform surface)
+        {
+            carriedSurface = surface;
+            carryFrame = Time.frameCount;
+        }
 
         internal void HoldItem(GameObject source, bool flashlight, bool physicalFlashlight)
         {
             Transform socket = flashlight ? flashlightSocket : carrySocket;
             GameObject old = flashlight ? lamp : carried;
             if (old != null) UnityEngine.Object.Destroy(old);
-            GameObject visual = CopyVisual(source, socket, flashlight, physicalFlashlight);
+            GameObject visual = CopyVisual(source, socket, flashlight);
             if (flashlight)
             {
                 lamp = visual;
                 if (!physicalFlashlight) return;
                 LampEmitter = null;
                 hasLampClearance = false;
-                lampRetraction = 0f;
+                lampRetraction = lampReleaseTime = lampRecoveryTime = 0f;
                 foreach (var component in model.GetComponents<MonoBehaviour>())
                     if (component is IProceduralHeldArmLimits limits) limits.DelegateHeldArm(lamp != null ? leftHand.limb.Upper : null);
                 if (lampLensMaterial != null) UnityEngine.Object.Destroy(lampLensMaterial);
@@ -334,7 +399,11 @@ namespace EcoElectry.Unity.Player
             }
             previousPosition = position;
             if (grounded)
-                travelSinceFootfall += Vector3.ProjectOnPlane(bodyDisplacement, player.up).magnitude;
+            {
+                float groundTravel = Vector3.ProjectOnPlane(bodyDisplacement, player.up).magnitude;
+                travelSinceFootfall += groundTravel;
+                travelSincePlant += groundTravel;
+            }
             // A capsule can still graze the last tread while its center drops past the edge.
             // Release the previous contact as soon as the character is actually descending.
             if (!airborne && (ledgeAirborne || groundedPose && bodyDisplacement.y < -.45f * dt))
@@ -363,7 +432,8 @@ namespace EcoElectry.Unity.Player
             float low = Mathf.Clamp01((position.y + .94f - target.y) / .9f);
             float propLean = prop ? Mathf.InverseLerp(.12f, .49f, position.y + propShoulderHeight - target.y) : 0f;
             bend = Blend(bend, prop ? propLean : aiming ? low : 0f, 9f, dt);
-            propHoldWeight = Blend(propHoldWeight, carryFrame == Time.frameCount ? 1f : 0f, 13f, dt);
+            propHoldWeight = Blend(propHoldWeight, carryFrame == Time.frameCount || practiceGrip != HandGripKind.None ? 1f : 0f, 13f, dt);
+            thirdPersonCarry = Blend(thirdPersonCarry, thirdPerson ? 1f : 0f, 11f, dt);
 
             float speed = velocity.magnitude;
             gait = Blend(gait, airborne ? 0f : Mathf.Clamp01(speed / walkingSpeed), 11f, dt);
@@ -374,8 +444,11 @@ namespace EcoElectry.Unity.Player
             fastRun = Blend(fastRun, airborne ? fastRun : fast, 9f, dt);
             AnimateProcedural(velocity, intent, grounded, dt);
 
+            armClothing?.Update(player.position, chest.rotation * chestFacing);
             PoseHand(leftHand, -1, lamp != null, false, Vector3.zero, dt);
             PoseHand(rightHand, 1, carried != null, aiming || prop, target, dt, prop, committed);
+            gripLimits?.DelegateGripDigits(leftHand.gripContact.Active ? leftHand.limb.Tip : null,
+                rightHand.gripContact.Active ? rightHand.limb.Tip : null);
             if (!thirdPerson) UpdateShoulderFade();
 
             if (onContact != null && Time.time >= contactTime)
@@ -389,6 +462,7 @@ namespace EcoElectry.Unity.Player
         private void UpdateShoulderFade()
         {
             firstPersonProperties.Clear();
+            Vector3 forward = (chest.rotation * chestFacing) * Vector3.forward;
             foreach (var entry in bodyMeshes)
             {
                 entry.Skin.GetPropertyBlock(firstPersonProperties);
@@ -398,6 +472,7 @@ namespace EcoElectry.Unity.Player
                 firstPersonProperties.SetVector(RightElbow, rightHand.limb.Lower.position);
                 firstPersonProperties.SetVector(LeftWrist, leftHand.limb.Tip.position);
                 firstPersonProperties.SetVector(RightWrist, rightHand.limb.Tip.position);
+                firstPersonProperties.SetVector(BodyForward, forward);
                 entry.Skin.SetPropertyBlock(firstPersonProperties);
             }
         }
@@ -408,7 +483,7 @@ namespace EcoElectry.Unity.Player
             {
                 Vector3 motion = player.InverseTransformPoint(chest.position) - restEye;
                 return new Vector3(Mathf.Clamp(motion.x * .12f, -.015f, .015f),
-                    Mathf.Clamp(motion.y * .23f, -.038f, .015f), 0f);
+                    Mathf.Clamp(motion.y * .23f, Mathf.Lerp(-.054f, -.115f, landingBrace), .015f), 0f);
             }
         }
 
@@ -431,9 +506,11 @@ namespace EcoElectry.Unity.Player
             torsoYaw = Blend(torsoYaw, desiredYaw, 9f, dt);
             feetYaw = Blend(feetYaw, torsoYaw * .72f, 7f, dt);
             float facing = player.eulerAngles.y;
-            float turn = Mathf.Abs(Mathf.DeltaAngle(previousFacing, facing));
+            float turn = Mathf.DeltaAngle(previousFacing, facing) / dt;
             previousFacing = facing;
-            turnRate = Blend(turnRate, turn / dt, 20f, dt);
+            turnRate = Blend(turnRate, Mathf.Abs(turn), 20f, dt);
+            signedTurnRate = Blend(signedTurnRate, turn, 10f, dt);
+            armTravel += velocity.magnitude * dt;
             turnRecovery = turnRate > 105f ? .26f : Mathf.Max(0f, turnRecovery - dt);
             float stepHeading = facing + feetYaw;
             float torsoHeading = facing + torsoYaw * .66f;
@@ -470,8 +547,15 @@ namespace EcoElectry.Unity.Player
             }
             airWeight = Blend(airWeight, airborne ? 1f : 0f, airborne ? 13f : 22f, dt);
             landingTime += dt;
-            float landing = landingStrength * Mathf.SmoothStep(0f, 1f, landingTime / .065f) *
-                (1f - Mathf.SmoothStep(0f, 1f, (landingTime - .065f) / .24f));
+            float landingCompression = Mathf.Lerp(.075f, .125f, hardLanding);
+            float recoveryStart = Mathf.Lerp(.075f, .29f, hardLanding);
+            float recovery = 1f - Mathf.SmoothStep(0f, 1f,
+                (landingTime - recoveryStart) / Mathf.Lerp(.24f, .52f, hardLanding));
+            float landing = landingStrength * Mathf.SmoothStep(0f, 1f, landingTime / landingCompression) * recovery;
+            landingBrace = hardLanding * Mathf.SmoothStep(0f, 1f, (landingTime - .025f) / .13f) * recovery;
+            float jumpLoad = airborne
+                ? jumpAnticipation * (1f - Mathf.SmoothStep(0f, 1f, airborneTime / .085f))
+                : jumpAnticipation;
 
             Vector3 center = (leftFoot.position + rightFoot.position) * .5f;
             if (swing != null && !runFlight)
@@ -495,16 +579,18 @@ namespace EcoElectry.Unity.Player
             float reserve = transferring ? Mathf.Clamp(load + (sideStep ? .055f : .025f), 0f, sideStep ? .10f : .14f) : 0f;
             // Feet determine the load, while the weight shift stays continuous at touchdown.
             transferReserve = Blend(transferReserve, reserve, 8f, dt);
-            Vector3 weightShift = balance - travel * transferReserve;
+            Vector3 weightShift = balance - travel * transferReserve - StanceForward * (.075f * landingBrace);
             if (sideStep)
                 weightShift -= player.forward * Vector3.Dot(weightShift, player.forward) * .85f;
             balanceOffset = Vector3.Lerp(balanceOffset, weightShift * (1f - airWeight), 1f - Mathf.Exp(-9f * dt));
             hips.localPosition = hipsRest + hips.parent.InverseTransformVector(balanceOffset);
-            hips.localRotation = Quaternion.AngleAxis(Mathf.DeltaAngle(facing, bodyYaw) - armPhase * gait * (2.3f + run * 3.2f),
-                hips.parent.InverseTransformDirection(player.up)) * hipsRotationRest;
+            hips.localRotation = Quaternion.AngleAxis(landingBrace * 22f,
+                hips.parent.InverseTransformDirection(StanceRight)) *
+                Quaternion.AngleAxis(Mathf.DeltaAngle(facing, bodyYaw) - armPhase * gait * (2.3f + run * 3.2f),
+                    hips.parent.InverseTransformDirection(player.up)) * hipsRotationRest;
             float drop = Mathf.Max(0f, Mathf.Max(ReachDrop(leftFoot), ReachDrop(rightFoot)));
             float desiredDrop = Mathf.Clamp(drop + .004f + bend * .13f + runningCompression +
-                jumpAnticipation * .071f + landing, .004f, .33f);
+                jumpLoad * .094f + landing, .004f, .34f);
             pelvisDrop = Blend(pelvisDrop, desiredDrop, 16f, dt);
             hips.position += player.up * (runningRise - pelvisDrop);
             Vector3 leftCorrection = airborne ? Vector3.zero : SupportReachCorrection(leftFoot);
@@ -515,14 +601,10 @@ namespace EcoElectry.Unity.Player
                 1f - Mathf.Exp(-9f * dt));
             hips.position += reachOffset;
 
-            // Keep the torso upright in locomotion. Crouching to reach and landing retain their motion.
             Vector3 lean = player.forward * (bend * 24f +
-                jumpAnticipation * 12f + landing * 64f) + player.right * (side * (gait * 2.8f + run * 5f));
-            Vector3 leanAxis = Vector3.Cross(player.up, lean);
-            Quaternion tilt = leanAxis.sqrMagnitude > .001f ? Quaternion.AngleAxis(lean.magnitude, leanAxis) : Quaternion.identity;
-            Quaternion chestBase = chest.parent.rotation * chestRest;
-            chest.rotation = tilt * Quaternion.AngleAxis(torsoYaw * .34f + armPhase * gait * (5f + run * 8.5f), player.up) * chestBase;
-
+                jumpLoad * 15f + landing * 55f) +
+                player.right * (side * (gait * 2.8f + run * 5f));
+            PoseUpperBody(lean, grounded, dt);
             SolveLegs();
         }
 
@@ -549,6 +631,7 @@ namespace EcoElectry.Unity.Player
             if (airborne)
             {
                 ResetRunningStride();
+                uphillStride = 0f;
                 groundedPose = false;
                 swing = null;
                 stepSide = 0;
@@ -583,6 +666,9 @@ namespace EcoElectry.Unity.Player
             movingLastFrame = moving;
             doubleSupport = Mathf.Max(0f, doubleSupport - dt);
             Vector3 direction = PlanningDirection(velocity, intent);
+            uphillStride = moving && grounded
+                ? Blend(uphillStride, MeasureUphill(direction), 15f, dt)
+                : 0f;
             float signedSide = Vector3.Dot(direction, player.right);
             if (TryRunStride(velocity, intent, direction, grounded, dt)) return;
             float backDiagonal = Mathf.Max(0f, -Vector3.Dot(direction, player.forward)) * Mathf.Abs(signedSide) * 2f;
@@ -594,12 +680,15 @@ namespace EcoElectry.Unity.Player
                 sideStep = lateral;
                 firstDirectionalStep = sideInput != 0;
                 nextDirectionalFoot = sideInput > 0 ? rightFoot : leftFoot;
+                travelSincePlant = 1f;
             }
-            Vector3 lateralDirection = player.right * stepSide;
+            Vector3 lateralDirection = UpdateLateralGaitDirection(direction, lateral, dt);
+            if (lateral) direction = lateralDirection;
             float strafe = lateral ? Mathf.InverseLerp(.78f, 1f, Mathf.Abs(signedSide)) : 0f;
             float reach = Mathf.Lerp(Mathf.Lerp(.157f, .23f, run) + .045f * fastRun, .102f, strafe);
             reach *= Mathf.Lerp(1f, .78f, Mathf.Max(0f, -Vector3.Dot(direction, player.forward)));
             reach *= Mathf.Lerp(.52f, 1f, gait);
+            if (!lateral) reach += .073f * uphillStride * gait;
             float leftTrail = Vector3.Dot(StancePoint(leftFoot.offset) - leftFoot.position, direction);
             float rightTrail = Vector3.Dot(StancePoint(rightFoot.offset) - rightFoot.position, direction);
             RollSupport(leftFoot, leftTrail, reach, direction, dt);
@@ -609,21 +698,32 @@ namespace EcoElectry.Unity.Player
                 PivotPlantedFoot(leftFoot, rightFoot, -1, dt);
                 PivotPlantedFoot(rightFoot, leftFoot, 1, dt);
             }
-            bool leftExpired = SupportExpired(leftFoot);
-            bool rightExpired = SupportExpired(rightFoot);
+            bool walkingTurn = moving && !wantsRun && turnRate > 48f;
+            bool leftExpired = SupportExpired(leftFoot, walkingTurn);
+            bool rightExpired = SupportExpired(rightFoot, walkingTurn);
             Vector3 pathCenter = player.position;
             float frontier = Mathf.Max(Vector3.Dot(leftFoot.position - pathCenter, direction),
                 Vector3.Dot(rightFoot.position - pathCenter, direction));
-            float behind = lateral ? .082f : Mathf.Lerp(Mathf.Lerp(.11f, .212f, run), .079f, backDiagonal);
+            float behind = lateral ? (walkingTurn ? .152f : .082f) :
+                Mathf.Lerp(Mathf.Lerp(.11f, .212f, run), .079f, backDiagonal);
             float turnFrontier = Mathf.Lerp(-.092f, .045f, Mathf.InverseLerp(.75f, 2.9f, velocity.magnitude));
-            bool turningToNewSupport = moving && !lateral && turnRecovery > 0f && frontier < turnFrontier;
+            float turnSpacing = lateral ? .40f : .48f;
+            bool turningToNewSupport = moving && !lateral && turnRecovery > 0f && frontier < turnFrontier &&
+                (!walkingTurn || travelSincePlant >= turnSpacing);
             bool needsForwardSupport = moving && (frontier < -behind || turningToNewSupport);
 
             if (swing == null)
             {
                 bool recover = leftExpired || rightExpired || turningToNewSupport;
+                // A camera turn alone should not add another contact while a loaded
+                // foot can still support the body and the last plant was close.
+                if (walkingTurn && !starting && !firstDirectionalStep && !needsForwardSupport &&
+                    travelSincePlant < turnSpacing &&
+                    (CanRetainTurnSupport(leftFoot, direction, leftExpired) ||
+                     CanRetainTurnSupport(rightFoot, direction, rightExpired)))
+                    return;
                 if ((doubleSupport > 0f && !recover && !needsForwardSupport) || !grounded) return;
-                float leftError = FootError(leftFoot), rightError = FootError(rightFoot);
+                float leftError = FootError(leftFoot, lateral && moving), rightError = FootError(rightFoot, lateral && moving);
                 Foot next = leftError > rightError ? leftFoot : rightFoot;
                 if (recover)
                 {
@@ -640,10 +740,10 @@ namespace EcoElectry.Unity.Player
                     // A lateral pair must not outrun the capsule either. Wait to open the
                     // next step while the previous crossover is still well ahead.
                     if (lateral && !firstDirectionalStep && supportAhead > .248f) return;
-                    float atRest = lateral ? -.14f : .028f;
-                    float nextTransfer = Mathf.Max(0f, Vector3.Dot(velocity, stepDirection)) * (lateral ? .06f : .092f);
-                    if (!firstDirectionalStep && !needsForwardSupport && supportAhead > nextTransfer && trail < atRest &&
-                        Mathf.Max(leftError, rightError) < .16f) return;
+                    float nextTransfer = Mathf.Max(0f, Vector3.Dot(velocity, stepDirection)) * (lateral ? .08f : .092f);
+                    if (!firstDirectionalStep && !needsForwardSupport && supportAhead > nextTransfer &&
+                        (lateral ? Mathf.Max(leftError, rightError) < .32f :
+                            trail < .028f && Mathf.Max(leftError, rightError) < .16f)) return;
                 }
                 else if (moving)
                 {
@@ -670,20 +770,20 @@ namespace EcoElectry.Unity.Player
             Foot foot = swing;
             Foot support = foot == leftFoot ? rightFoot : leftFoot;
             bool supportExpired = support == leftFoot ? leftExpired : rightExpired;
-            bool turning = turnRate > 65f && moving;
+            bool turning = !lateral && turnRate > 65f && moving;
             bool changedHeading = moving && Vector3.Dot(foot.stepDirection, direction) <
                 (foot.recovering ? .48f : .81f);
             float landingYaw = Quaternion.LookRotation(BootForward(foot.landingRotation)).eulerAngles.y;
             bool turnFirst = turning && !foot.recovering &&
                 Mathf.Abs(Mathf.DeltaAngle(landingYaw, player.eulerAngles.y + feetYaw)) > 27f;
             bool stepBehind = Vector3.Dot(foot.landing - pathCenter, direction) < .055f;
-            if ((foot.progress < .79f || stepBehind && foot.progress < .94f) &&
+            if (!lateral && (foot.progress < .79f || stepBehind && foot.progress < .94f) &&
                 (turnFirst || changedHeading && foot.lastPlan <= 0f))
                 RedirectSwing(foot, support, velocity, intent);
             bool redirect = supportExpired || needsForwardSupport ||
                 (moving && Vector3.Dot((foot.landing - pathCenter), direction) < -.06f);
             foot.lastPlan -= dt;
-            if (foot.lastPlan <= 0f && !foot.recovering && (!lateral || turning || redirect) &&
+            if (foot.lastPlan <= 0f && !foot.recovering && (!lateral || redirect && changedHeading) &&
                 foot.progress < (redirect ? .90f : .68f))
             {
                 foot.lastPlan = .036f;
@@ -704,7 +804,7 @@ namespace EcoElectry.Unity.Player
                             out Vector3 valid, out Quaternion validRotation))
                         {
                             foot.landing = valid;
-                            foot.landingRotation = validRotation;
+                            foot.landingRotation = Quaternion.RotateTowards(foot.landingRotation, validRotation, dt * 180f);
                             foot.clearance = Mathf.Max(foot.clearance, StepClearance(foot.start, valid));
                         }
                     }
@@ -719,7 +819,9 @@ namespace EcoElectry.Unity.Player
                 float supportAhead = SupportBoundary(support, direction);
                 float timeToEdge = supportAhead / Mathf.Max(.5f, Vector3.Dot(velocity, direction));
                 float remaining = foot.duration * (1f - foot.progress);
-                float matchingRate = Mathf.Clamp(remaining / Mathf.Max(.073f, timeToEdge + (lateral ? .091f : .046f)),
+                // Stay loaded longer on a continuous ramp while the supporting leg still has reach.
+                float transfer = lateral ? .091f : .046f + .05f * uphillStride * (1f - recovery);
+                float matchingRate = Mathf.Clamp(remaining / Mathf.Max(.073f, timeToEdge + transfer),
                     1f, lateral ? 1.43f : 1.71f);
                 cadence = Mathf.Max(cadence, matchingRate);
                 if (stepSide != 0 && !lateral)
@@ -735,7 +837,18 @@ namespace EcoElectry.Unity.Player
                 player.up * (Mathf.Sin(Mathf.PI * Mathf.Pow(foot.progress, .84f)) * foot.clearance);
             float roll = -Mathf.Sin(foot.progress * Mathf.PI) * Mathf.SmoothStep(0f, 1f, foot.progress * 1.6f) *
                 Mathf.Lerp(Mathf.Lerp(10f, 16f, run), 4f, strafe);
-            foot.rotation = Quaternion.Slerp(foot.takeoffRotation, foot.landingRotation, t) * Quaternion.Euler(roll, 0f, 0f);
+            float straight = Mathf.Clamp01(Vector3.Dot(foot.stepDirection, StanceForward));
+            float heelFirst = Mathf.SmoothStep(0f, 1f, (foot.progress - .52f) / .40f) * straight *
+                (foot.turnPlacement ? 0f : Mathf.Lerp(8f, 4f, uphillStride));
+            float maxSteer = lateral ? 3.5f : 7f;
+            float steer = Mathf.Clamp(signedTurnRate * .032f, -maxSteer, maxSteer) * Mathf.Sin(Mathf.PI * t);
+            float anklePitch = roll - heelFirst;
+            foot.rotation = Quaternion.Slerp(foot.takeoffRotation, foot.landingRotation, t) *
+                Quaternion.Euler(anklePitch, steer, 0f);
+            Vector3 heel = new(0f, -foot.offset.y, -.066f);
+            Vector3 heelOffset = (foot.landingRotation * heel - foot.rotation * heel) *
+                Mathf.SmoothStep(0f, 1f, (foot.progress - .70f) / .30f);
+            foot.position += heelOffset;
             int side = foot == leftFoot ? -1 : 1;
             GetFootPose(support, out Vector3 supportAnkle, out Quaternion supportFacing);
             if (foot.crossingRoute != Vector3.zero)
@@ -747,18 +860,47 @@ namespace EcoElectry.Unity.Player
             if (foot.progress >= 1f)
             {
                 foot.rotation = foot.landingRotation;
+                // Keep the heel at its actual contact while the sole settles in the next frames.
+                foot.position -= heelOffset;
+                foot.heelLift = -heelFirst;
+                foot.heelSettle = heelFirst > 0f ? .075f : 0f;
                 foot.swinging = false;
                 foot.crossingRoute = Vector3.zero;
                 lastLanded = foot;
                 swing = null;
+                travelSincePlant = 0f;
                 if (grounded && moving && velocity.sqrMagnitude > .07f)
                     RecordFootfall(foot, run, foot.turnPlacement);
                 doubleSupport = supportExpired || needsForwardSupport ? 0f :
-                    lateral ? .030f : Mathf.Lerp(Mathf.Lerp(.034f, .016f, run), .018f, strafe);
+                    lateral ? .030f : Mathf.Lerp(Mathf.Lerp(.034f, .016f, run), .018f, strafe) + .026f * uphillStride;
                 if (stepSide != 0 && !lateral &&
                     SupportBoundary(foot, direction) < Mathf.Max(0f, Vector3.Dot(velocity, direction)) * .09f)
                     doubleSupport = 0f;
             }
+        }
+
+        private Vector3 UpdateLateralGaitDirection(Vector3 travel, bool lateral, float dt)
+        {
+            Vector3 desired = player.right * stepSide;
+            if (!lateral)
+            {
+                lateralGaitDirection = Vector3.zero;
+                return desired;
+            }
+            // The camera can lead a turn. Plan the next crossing around the direction of
+            // the load transfer, and keep the already airborne foot on its existing arc.
+            Vector3 heading = Vector3.RotateTowards(desired, travel, 28f * Mathf.Deg2Rad, 0f);
+            bool starting = lateralGaitDirection == Vector3.zero || Vector3.Dot(lateralGaitDirection, heading) < -.16f;
+            lateralGaitDirection = starting ? heading :
+                Vector3.RotateTowards(lateralGaitDirection, heading, 3.7f * dt, 0f);
+            return lateralGaitDirection;
+        }
+
+        private bool CanRetainTurnSupport(Foot foot, Vector3 direction, bool expired)
+        {
+            float reach = foot.limb.Reach * 1.01f;
+            return !expired && SupportBoundary(foot, direction) > -.10f &&
+                (foot.limb.Upper.position - foot.position).sqrMagnitude < reach * reach;
         }
 
         private void RedirectSwing(Foot foot, Foot support, Vector3 velocity, Vector3 intent)
@@ -811,11 +953,11 @@ namespace EcoElectry.Unity.Player
 
         private void RecordFootfall(Foot foot, float strength, bool correction = false)
         {
-            // Replanning a step during a turn can add a support contact within the same stride.
-            float turnSpacing = Mathf.Lerp(.44f, .71f, run) + .14f * fastRun;
-            if ((correction || turnRecovery > 0f) && travelSinceFootfall < turnSpacing)
-                return;
-            footfallPosition = foot.position - player.up * foot.offset.y;
+            // Suppress shuffles, while giving complete steps during a moving turn their own impact.
+            float turnSpacing = Mathf.Lerp(.26f, .57f, run) + .14f * fastRun;
+            if (correction && travelSinceFootfall < turnSpacing) return;
+            Vector3 contact = new(0f, -foot.offset.y, foot.heelLift < 0f ? -.066f : 0f);
+            footfallPosition = foot.position + foot.rotation * contact;
             footfallStrength = .35f + Mathf.Clamp01(strength) * .65f;
             travelSinceFootfall = 0f;
         }
@@ -844,7 +986,8 @@ namespace EcoElectry.Unity.Player
             float lateral = Vector3.Dot(intent.normalized, player.right);
             float strafe = Mathf.InverseLerp(.70f, 1f, Mathf.Abs(lateral));
             float walkSwing = stepSide != 0 && !sideStep ? .233f : .258f;
-            float duration = recover ? .154f : Mathf.Lerp(Mathf.Lerp(walkSwing, .145f, run), .251f, strafe);
+            float recoverySwing = !wantsRun && turnRate > 48f ? .195f : .154f;
+            float duration = recover ? recoverySwing : Mathf.Lerp(Mathf.Lerp(walkSwing, .145f, run), .251f, strafe);
             if (!recover) duration += .015f * fastRun;
             if (sideStep && !recover && intent.sqrMagnitude > .04f)
                 duration = firstDirectionalStep ? .275f : .305f;
@@ -857,16 +1000,22 @@ namespace EcoElectry.Unity.Player
                     out Vector3 point, out Quaternion rotation, out Vector3 route)) &&
                 !FindLanding(foot, support, velocity, intent, duration, recover, out point, out rotation, out route))
                 return false;
-            duration *= Mathf.Lerp(1f, .66f, Mathf.InverseLerp(.045f, .24f, Mathf.Abs(point.y - foot.position.y)));
+            float rise = point.y - foot.position.y;
+            float heightChange = Mathf.InverseLerp(.045f, .24f, Mathf.Abs(rise));
+            if (!recover && !sideStep && rise > 0f)
+                heightChange *= 1f - uphillStride;
+            duration *= Mathf.Lerp(1f, .66f, heightChange);
             float minDistance = firstDirectionalStep ? .013f : .025f;
             if (Vector3.Distance(foot.position, point) < minDistance &&
                 Quaternion.Angle(rotation, foot.rotation) < 13f) return false;
             GetFootPose(foot, out foot.start, out foot.takeoffRotation);
             foot.heelLift = 0f;
+            foot.heelSettle = 0f;
             foot.landing = point;
             foot.landingRotation = rotation;
             foot.crossingRoute = route;
-            foot.stepDirection = PlanningDirection(velocity, intent);
+            foot.stepDirection = sideStep && lateralGaitDirection != Vector3.zero
+                ? lateralGaitDirection : PlanningDirection(velocity, intent);
             foot.progress = 0f;
             foot.duration = duration;
             foot.swingRate = 1f;
@@ -913,6 +1062,7 @@ namespace EcoElectry.Unity.Player
             placement = Mathf.Lerp(placement, follows ? .09f : .215f, strafe);
             if (diagonal)
                 placement = Mathf.Max(placement, follows ? Mathf.Lerp(.353f, .487f, run) : Mathf.Lerp(.318f, .457f, run));
+            if (!recover && !sideStep) placement += .075f * uphillStride * gait;
             placement = Mathf.Max(0f, placement - leadCorrection);
             float horizon = recover ? duration * .62f : duration + .016f;
             if (stepSide == 0 && firstOpening && !recover)
@@ -976,8 +1126,8 @@ namespace EcoElectry.Unity.Player
         private bool FindCrossingContact(Foot foot, Foot support, int side, bool crosses, bool firstOpening,
             out Vector3 point, out Quaternion rotation, out Vector3 route)
         {
-            Vector3 axis = player.right * stepSide;
-            Vector3 forward = player.forward;
+            Vector3 axis = lateralGaitDirection != Vector3.zero ? lateralGaitDirection : player.right * stepSide;
+            Vector3 forward = Vector3.Cross(axis * stepSide, player.up);
             float ahead = Vector3.Dot(player.position - support.position, axis);
             float advance = crosses ? Mathf.Clamp(ahead + .281f, .219f, .319f) :
                 firstOpening ? .453f : Mathf.Clamp(ahead + .380f, .385f, .487f);
@@ -992,7 +1142,7 @@ namespace EcoElectry.Unity.Player
                 float lane = depth * (1f + .12f * attempt);
                 Vector3 target = support.position + axis * (advance - .025f * attempt);
                 target += forward * (lane - Vector3.Dot(target - midline, forward));
-                if (!TryContact(foot, support, side, outward, target, false, out point, out rotation)) continue;
+                if (!TryContact(foot, support, side, outward, target, false, out point, out rotation, forward)) continue;
                 if (Vector3.Dot(point - support.position, axis) < (crosses ? .072f : .18f)) continue;
                 if (Mathf.Abs(Vector3.Dot(point - midline, forward)) > Mathf.Abs(lane) + .032f) continue;
                 if (firstOpening && !crosses) route = Vector3.zero;
@@ -1017,13 +1167,28 @@ namespace EcoElectry.Unity.Player
             float uphill = -Vector3.Dot(normal, travel);
             float grade = Mathf.InverseLerp(.07f, .29f, uphill);
             if (grade > 0f)
-                return target - travel * (.091f * grade * terrainAdjustment);
+                return target - travel * (.091f * grade * terrainAdjustment *
+                    (recovering || sideStep ? 1f : 1f - uphillStride * .75f));
 
             if (!recovering || support.swinging || support.position.y - point.y < .145f) return target;
             Vector3 nominal = StancePoint(foot.offset);
             if (ProbeGround(nominal, foot.offset.y, out Vector3 floor, out _) && floor.y > point.y + .125f)
                 return Vector3.Lerp(target, nominal, terrainAdjustment);
             return target;
+        }
+
+        private float MeasureUphill(Vector3 travel)
+        {
+            if (!ProbeGround(player.position, 0f, out Vector3 floor, out Vector3 normal) || normal.y < .707f)
+                return 0f;
+
+            float rise = Mathf.InverseLerp(.085f, .29f, -Vector3.Dot(normal, travel));
+            if (rise <= 0f ||
+                !ProbeGround(player.position + travel * .34f, 0f, out Vector3 ahead, out Vector3 nextNormal) ||
+                Vector3.Dot(normal, nextNormal) < .99f ||
+                Mathf.Abs(Vector3.Dot(ahead - floor, normal)) > .045f)
+                return 0f;
+            return rise;
         }
 
         private bool TryRecoverLowFoot(Foot foot, Foot support, int side, Vector3 travel,
@@ -1054,16 +1219,17 @@ namespace EcoElectry.Unity.Player
         }
 
         private bool TryContact(Foot foot, Foot support, int side, Vector3 outward, Vector3 target, bool recover,
-            out Vector3 point, out Quaternion rotation)
+            out Vector3 point, out Quaternion rotation, Vector3 heading = default)
         {
             float lane = sideStep ? .083f : .09f;
-            rotation = GroundRotation(Vector3.up, side);
+            Vector3 forward = heading == Vector3.zero ? StanceForward : heading;
+            rotation = GroundRotation(Vector3.up, side, forward);
             target = SeparateBoot(target, rotation, support.position, support.rotation, outward, lane);
             if (!ProbeGround(target, foot.offset.y, out point, out Vector3 normal)) return false;
             float height = point.y - capsule.bounds.min.y - foot.offset.y;
             if (height > (recover ? .18f : .298f) || height < -.32f || AnkleBlocked(point)) return false;
 
-            rotation = GroundRotation(normal, side);
+            rotation = GroundRotation(normal, side, forward);
             Vector3 toeAxis = BootForward(rotation);
             if (!ProbeGround(point + toeAxis * .103f, foot.offset.y, out Vector3 front, out _) ||
                 !ProbeGround(point - toeAxis * .067f, foot.offset.y, out Vector3 back, out _) ||
@@ -1076,6 +1242,12 @@ namespace EcoElectry.Unity.Player
         private void RollSupport(Foot foot, float trail, float release, Vector3 direction, float dt)
         {
             if (foot.swinging) return;
+            if (foot.heelSettle > 0f)
+            {
+                foot.heelSettle = Mathf.Max(0f, foot.heelSettle - dt);
+                foot.heelLift = Mathf.MoveTowards(foot.heelLift, 0f, 115f * dt);
+                return;
+            }
             float push = Mathf.Clamp01(Vector3.Dot(foot.rotation * Vector3.forward, direction));
             float lift = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(release * .51f, release, trail)) *
                 push * Mathf.Lerp(16f, 26f, run);
@@ -1088,8 +1260,9 @@ namespace EcoElectry.Unity.Player
             Vector3 center = Vector3.ProjectOnPlane(foot.position - StancePoint(foot.offset), player.up);
             if (center.sqrMagnitude > .235f * .235f) return;
             float turn = Mathf.DeltaAngle(BootHeading(foot, side), player.eulerAngles.y + feetYaw);
-            if (Mathf.Abs(turn) < 12f || Mathf.Abs(turn) > 48f) return;
-            Quaternion rotation = Quaternion.AngleAxis(Mathf.Clamp(turn, -125f * dt, 125f * dt),
+            if (Mathf.Abs(turn) < 12f || Mathf.Abs(turn) > (sideStep ? 58f : 48f)) return;
+            float pivot = (sideStep ? 82f : 125f) * dt;
+            Quaternion rotation = Quaternion.AngleAxis(Mathf.Clamp(turn, -pivot, pivot),
                 foot.rotation * Vector3.up) * foot.rotation;
             if ((SeparateBoot(foot.position, rotation, other.position, other.rotation,
                 LandingSide(other, side), -.45f) - foot.position).sqrMagnitude < .0001f)
@@ -1152,6 +1325,7 @@ namespace EcoElectry.Unity.Player
             foot.swinging = false;
             foot.crossingRoute = Vector3.zero;
             foot.heelLift = 0f;
+            foot.heelSettle = 0f;
         }
 
         private bool AnkleBlocked(Vector3 point)
@@ -1175,10 +1349,11 @@ namespace EcoElectry.Unity.Player
             return Mathf.Clamp(lift, .034f, .27f);
         }
 
-        private float FootError(Foot foot)
+        private float FootError(Foot foot, bool ignoreRotation = false)
         {
             Vector3 delta = foot.position - StancePoint(foot.offset);
-            float turn = Quaternion.Angle(foot.rotation, GroundRotation(Vector3.up, foot == leftFoot ? -1 : 1));
+            float turn = ignoreRotation ? 0f :
+                Quaternion.Angle(foot.rotation, GroundRotation(Vector3.up, foot == leftFoot ? -1 : 1));
             return Vector3.ProjectOnPlane(delta, player.up).magnitude + Mathf.Max(0f, turn - 17f) * .004f;
         }
 
@@ -1192,7 +1367,7 @@ namespace EcoElectry.Unity.Player
             return delta.y - Mathf.Sqrt(Mathf.Max(0f, reach * reach - horizontal));
         }
 
-        private bool SupportExpired(Foot foot)
+        private bool SupportExpired(Foot foot, bool walkingTurn)
         {
             if (foot.swinging) return false;
             Vector3 offset = foot.position - StancePoint(foot.offset);
@@ -1204,8 +1379,11 @@ namespace EcoElectry.Unity.Player
             float turn = Mathf.Abs(Mathf.DeltaAngle(BootHeading(foot, side), player.eulerAngles.y + feetYaw));
             float bodyTurn = Mathf.Abs(Mathf.DeltaAngle(BootHeading(foot, side), bodyYaw));
             float terrainGap = Mathf.Lerp(.5f, .205f, terrainAdjustment);
-            return turn > Mathf.Lerp(44f, 29f, Mathf.InverseLerp(40f, 185f, turnRate)) ||
-                bodyTurn > 33f || lateral > (sideStep ? .53f : .43f) ||
+            float cameraTurnLimit = walkingTurn ? 84f : sideStep ? 68f :
+                Mathf.Lerp(44f, 29f, Mathf.InverseLerp(40f, 185f, turnRate));
+            float bodyTurnLimit = walkingTurn ? 50f : sideStep ? 43f : 33f;
+            return turn > cameraTurnLimit ||
+                bodyTurn > bodyTurnLimit || lateral > (sideStep ? .53f : .43f) ||
                 forward > Mathf.Lerp(.72f, .86f, run) + .08f * fastRun ||
                 terrainAdjustment > 0f && groundGap < -terrainGap ||
                 groundGap > .24f && planar > .14f ||
@@ -1240,9 +1418,10 @@ namespace EcoElectry.Unity.Player
             foot.heelLift = 0f;
         }
 
-        private Quaternion GroundRotation(Vector3 normal, int side) =>
-            Quaternion.LookRotation(Vector3.ProjectOnPlane(StanceForward, normal), normal) *
-            Quaternion.AngleAxis(side * ToeOut, Vector3.up);
+        private Quaternion GroundRotation(Vector3 normal, int side) => GroundRotation(normal, side, StanceForward);
+
+        private static Quaternion GroundRotation(Vector3 normal, int side, Vector3 forward) =>
+            Quaternion.LookRotation(Vector3.ProjectOnPlane(forward, normal), normal) * Quaternion.AngleAxis(side * ToeOut, Vector3.up);
 
         private static float LimitHeading(float reference, float target, float limit) =>
             reference + Mathf.Clamp(Mathf.DeltaAngle(reference, target), -limit, limit);
@@ -1311,24 +1490,39 @@ namespace EcoElectry.Unity.Player
             bool followingProp = false, bool committed = false)
         {
             bool right = side > 0;
-            float wave = armPhase * side * gait;
+            float seed = armVariationSeed + (right ? 7.4f : 2.7f);
+            float variation = Mathf.Clamp01(Mathf.PerlinNoise(armTravel * .68f, seed)) - .5f;
+            float armRun = run * (2f - run);
+            float timing = Mathf.PerlinNoise(armTravel * .39f + 17f, seed + 11f) - .5f;
+            float handMotion = Mathf.PerlinNoise(armTravel * 1.21f, seed + 29f) - .5f;
+            float steering = Mathf.Clamp(signedTurnRate / 180f, -1f, 1f) * side;
+            float phaseOffset = Mathf.Clamp(armPhaseVelocity * .12f, -1f, 1f) * timing * .46f * armRun;
+            float wave = ((armPhase + phaseOffset) * side * (1f + variation * (.25f + .49f * armRun)) -
+                steering * .11f) * gait;
             Transform shoulder = hand.limb.Upper;
             Quaternion torsoFrame = chest.rotation * chestFacing;
             Vector3 front = torsoFrame * Vector3.forward;
             Vector3 torsoUp = torsoFrame * Vector3.up;
             Vector3 outward = torsoFrame * (Vector3.right * side);
             float armForward = Mathf.SmoothStep(0f, 1f, (wave + 1f) * .5f);
-            float armRun = run * (2f - run);
             // Open the swing from the shoulder while keeping the hand below the face at peak sprint.
             float shoulderSweep = Mathf.Lerp(28f, 72f, armRun) + fastRun * Mathf.Lerp(19f, 8f, armForward);
-            float shoulderAngle = wave * shoulderSweep - run * 6f + fastRun * 4f;
-            float flexion = Mathf.Lerp(9f, Mathf.Lerp(40f, 94f, armForward), armRun) + fastRun * 6f;
+            float shoulderTarget = wave * shoulderSweep - run * 6f + fastRun * 4f + timing * 13f * armRun;
+            hand.swingAngle = Mathf.SmoothDamp(hand.swingAngle, shoulderTarget, ref hand.swingVelocity,
+                Mathf.Lerp(.080f, .045f, run), Mathf.Infinity, dt);
+            float shoulderAngle = hand.swingAngle;
+            float flexion = UpdateFreeArmFlex(hand, armForward, armRun, variation + handMotion * 1.8f * armRun, dt);
             float upperSwing = shoulderAngle * Mathf.Deg2Rad;
             float lowerSwing = (shoulderAngle + flexion) * Mathf.Deg2Rad;
-            Vector3 upperDirection = (-torsoUp * Mathf.Cos(upperSwing) + front * Mathf.Sin(upperSwing) +
-                outward * Mathf.Lerp(.13f, .075f, run)).normalized;
-            Vector3 lowerDirection = (-torsoUp * Mathf.Cos(lowerSwing) + front * Mathf.Sin(lowerSwing) +
-                outward * Mathf.Lerp(.15f, .085f, run)).normalized;
+            Vector3 gravity = Physics.gravity.sqrMagnitude > .0001f ? Physics.gravity.normalized : -player.up;
+            Vector3 hang = Vector3.Slerp(gravity, -torsoUp, armRun * .75f);
+            Vector3 armForwardAxis = Vector3.ProjectOnPlane(front, hang).normalized;
+            float upperSpread = Mathf.Lerp(.010f + .015f * gait, .062f, armRun);
+            float lowerSpread = Mathf.Lerp(-.025f + .028f * gait, .074f, armRun);
+            Vector3 upperDirection = (hang * Mathf.Cos(upperSwing) + armForwardAxis * Mathf.Sin(upperSwing) +
+                outward * (upperSpread + variation * .020f * gait)).normalized;
+            Vector3 lowerDirection = (hang * Mathf.Cos(lowerSwing) + armForwardAxis * Mathf.Sin(lowerSwing) +
+                outward * (lowerSpread + variation * .028f * gait)).normalized;
             Vector3 rest = shoulder.position + upperDirection * hand.limb.UpperLength +
                 lowerDirection * hand.limb.LowerLength;
             rest += (player.up * .075f + outward * .065f + StanceForward * .075f) * airWeight;
@@ -1337,33 +1531,44 @@ namespace EcoElectry.Unity.Player
             Vector3 lowCarry = hips.position + outward * .27f + player.up * (.20f + wave * .025f) +
                 front * (.28f + wave * .054f);
             Vector3 goal = holding ? lowCarry : rest;
-            Vector3 relaxedDirection = Quaternion.AngleAxis(wave * (3f + fastRun * 2f) * run,
+            Vector3 relaxedDirection = Quaternion.AngleAxis(hand.wristLag,
                 torsoFrame * Vector3.right) * lowerDirection;
             Vector3 palmDirection = holding ? player.forward - player.up * .24f : relaxedDirection;
-            Vector3 backOfHand = holding ? player.up : outward;
-            bool holdingLamp = !right && holding && LampEmitter != null;
-            bool holdingTape = right && (followingProp || propHoldWeight > .08f);
+            Vector3 backOfHand = holding ? player.up :
+                Quaternion.AngleAxis((handMotion * 19f + timing * 11f) * armRun, relaxedDirection) * outward;
+            bool holdingLamp = !right && holding;
+            bool hasPropGrip = right && (followingProp || propHoldWeight > .08f);
+            Vector3 idleCarry = shoulder.position + outward * .125f - torsoUp * (hand.limb.Reach * .87f) + front * .055f;
             if (holdingLamp)
             {
-                goal = lowCarry + torsoUp * Mathf.Lerp(.155f, -.14f, lookDown) - front * (.035f * lookDown);
-                backOfHand = -camera.right;
-                palmDirection = lampAimDirection;
+                Vector3 raised = lowCarry + torsoUp * Mathf.Lerp(.15f, -.075f, lookDown) - front * (.020f * lookDown);
+                Vector3 movingCarry = idleCarry + front * (.095f + wave * .045f) +
+                    torsoUp * (.12f * (1f - lookDown));
+                goal = Vector3.Lerp(raised, movingCarry, thirdPersonCarry);
+                // Rotate the underside of the case away from the hip as the arm comes down.
+                backOfHand = Vector3.Slerp(outward, -front, thirdPersonCarry * .75f);
+                palmDirection = LampEmitter != null ? lampAimDirection :
+                    Vector3.Slerp(player.forward - player.up * .28f, -player.up + player.forward * .35f, thirdPersonCarry);
             }
             float relaxedCurl = Mathf.Lerp(.31f, .46f, run);
             float curl = holding ? .82f : relaxedCurl;
             if (right)
             {
+                if (practiceGrip != HandGripKind.None) rightGrip = practiceGrip;
+                else if (followingProp) rightGrip = propContactGrip;
+                else if (carryFrame == Time.frameCount) rightGrip = HandGripKind.Cassette;
                 if (propHoldWeight > .001f)
                 {
                     Vector3 carryForward = Vector3.RotateTowards(player.forward, camera.forward,
                         18f * Mathf.Deg2Rad, 0f);
                     Quaternion carryFrame = Quaternion.LookRotation(carryForward, player.up);
-                    Vector3 carryGoal = thirdPerson
-                        ? lowCarry + torsoUp * .13f
-                        : camera.position + carryFrame * new Vector3(.21f, -.215f, .265f);
+                    Vector3 carryGoal = Vector3.Lerp(camera.position + carryFrame * new Vector3(.235f, -.245f, .295f),
+                        idleCarry + outward * .035f + front * .035f, thirdPersonCarry);
                     goal = Vector3.Lerp(goal, carryGoal, propHoldWeight);
-                    palmDirection = Vector3.Slerp(palmDirection, player.forward - player.up * .18f, propHoldWeight);
-                    backOfHand = Vector3.Slerp(backOfHand, player.right, propHoldWeight);
+                    Vector3 tapeDirection = Vector3.Slerp(front - torsoUp * .22f, -torsoUp + front * .24f, thirdPersonCarry);
+                    Vector3 tapeBack = Vector3.Slerp(outward, front, thirdPersonCarry);
+                    palmDirection = Vector3.Slerp(palmDirection, tapeDirection, propHoldWeight);
+                    backOfHand = Vector3.Slerp(backOfHand, tapeBack, propHoldWeight);
                 }
                 reachWeight = Blend(reachWeight, reaching ? 1f : 0f, reaching ? 13f : 10f, dt);
                 if (reaching)
@@ -1381,10 +1586,12 @@ namespace EcoElectry.Unity.Player
                     {
                         handTarget = goal;
                         handDirection = palmDirection;
+                        handBack = backOfHand;
                     }
                     float speed = 1f - Mathf.Exp(-21f * dt);
                     handTarget = Vector3.Lerp(handTarget, wrist, speed);
                     handDirection = Vector3.Slerp(handDirection, direction, speed);
+                    handBack = Vector3.Slerp(handBack, followingProp ? propContact.up : camera.up, speed);
                     hasHandTarget = true;
                 }
                 else if (reachWeight < .02f) hasHandTarget = false;
@@ -1393,40 +1600,100 @@ namespace EcoElectry.Unity.Player
                 {
                     goal = Vector3.Lerp(goal, handTarget, weight);
                     palmDirection = Vector3.Slerp(palmDirection, handDirection, weight);
-                    backOfHand = Vector3.Slerp(backOfHand, followingProp ? propContact.up : camera.up, weight);
+                    backOfHand = Vector3.Slerp(backOfHand, handBack, weight);
                 }
                 grip = Blend(grip, holding || propHoldWeight > .45f || followingProp ||
                     committed && Time.time >= contactTime - .035f ? .88f :
                     Mathf.Lerp(relaxedCurl, .14f, reachWeight), 18f, dt);
                 curl = grip;
             }
-            Vector3 relaxedElbow = upperDirection;
+            // A nearly straight arm still needs a pole behind the elbow in the swing plane.
+            Vector3 relaxedElbow = Vector3.Slerp(-armForwardAxis + outward * .06f, upperDirection - lowerDirection, armRun);
             Vector3 raisedElbow = outward * .49f - player.up * .83f - front * .10f;
             if (holdingLamp)
                 raisedElbow = Vector3.Slerp(raisedElbow, outward * .78f + player.up * .22f - front * .52f, lookDown);
             float elbowBlend = holding ? .6f : right ? Mathf.Max(reachWeight, propHoldWeight * .65f) : 0f;
             Vector3 elbow = Vector3.Slerp(relaxedElbow, raisedElbow, elbowBlend);
-            KeepArmOutside(hand.limb, side, torsoFrame, palmDirection, elbowBlend, ref goal, ref elbow);
+            float room = holding || followingProp ? 1f : right ? Mathf.Max(reachWeight, propHoldWeight) : 0f;
+            float brace = holding ? 0f : landingBrace * (1f - room);
+            if (brace > .001f)
+            {
+                ProceduralLimb leg = (right ? rightFoot : leftFoot).limb;
+                Vector3 downThigh = (leg.Lower.position - leg.Upper.position).normalized;
+                Vector3 braceOut = StanceRight * side;
+                Vector3 surfaceNormal = Vector3.Cross(downThigh, StanceRight).normalized;
+                // Put the palm on the front of the thigh, just above the knee.
+                Vector3 wrist = Vector3.Lerp(leg.Upper.position, leg.Lower.position, .51f) +
+                    surfaceNormal * .083f + braceOut * .027f;
+                goal = Vector3.Lerp(goal, wrist, brace);
+                elbow = Vector3.Slerp(elbow, braceOut * .80f - StanceForward * .28f, brace);
+                palmDirection = Vector3.Slerp(palmDirection, downThigh, brace);
+                backOfHand = Vector3.Slerp(backOfHand, surfaceNormal, brace);
+                curl = Mathf.Lerp(curl, .12f, brace);
+            }
+            KeepArmOutside(hand, side, torsoFrame, palmDirection, elbowBlend, room, ref goal, ref elbow);
             if (holdingLamp && LampEmitter != null)
                 AimHeldLamp(hand, ref goal, ref elbow, backOfHand, ref palmDirection, lookDown, dt);
-            hand.limb.Solve(goal, elbow, HandFrame(palmDirection, backOfHand));
-            for (int i = 0; i < hand.fingers.Length; i++)
+            if (hasPropGrip && !followingProp)
             {
-                Transform finger = hand.fingers[i];
-                if (finger == null) continue;
-                float flex = curl * (i < 3 ? 24f : 68f);
-                if (holdingTape || holdingLamp)
-                {
-                    float closedAngle = i < 3 ? (i == 0 ? 16f : 11f) : (i % 3 == 0 ? 38f : i % 3 == 1 ? 53f : 25f);
-                    flex = Mathf.Lerp(flex, closedAngle, holdingLamp ? 1f : Mathf.Max(propHoldWeight, reachWeight));
-                }
-                finger.localRotation = hand.rests[i] * Quaternion.AngleAxis(flex, hand.curlAxes[i]);
+                hand.limb.Predict(goal, elbow, out Vector3 joint, out Vector3 wrist);
+                palmDirection = Vector3.RotateTowards((wrist - joint).normalized, palmDirection, 45f * Mathf.Deg2Rad, 0f);
+            }
+            hand.limb.Solve(goal, elbow, HandFrame(palmDirection, backOfHand));
+            if (right)
+            {
+                rightGripWeight = Blend(rightGripWeight, hasPropGrip ? Mathf.Max(propHoldWeight, followingProp ? reachWeight : 0f) : 0f, 19f, dt);
+                Transform gripSurface = followingProp ? propContactSurface :
+                    practiceGrip != HandGripKind.None ? practiceSurface :
+                    carryFrame == Time.frameCount ? carriedSurface : carried != null ? carried.transform : null;
+                PoseFingers(hand, curl, rightGrip, rightGripWeight, gripSurface);
+            }
+            else
+            {
+                leftGripWeight = Blend(leftGripWeight, holdingLamp ? 1f : 0f, 20f, dt);
+                PoseFingers(hand, curl, HandGripKind.Flashlight, leftGripWeight, holding ? lamp.transform : null);
             }
         }
 
-        private void KeepArmOutside(ProceduralLimb limb, int side, Quaternion frame, Vector3 palm, float reach,
+        private static void ResetFreeArm(Hand hand)
+        {
+            hand.swingAngle = hand.swingVelocity = hand.elbowVelocity = hand.wristLag = hand.wristVelocity = 0f;
+            hand.elbowFlex = 5f;
+        }
+
+        private float UpdateFreeArmFlex(Hand hand, float forward, float running, float variation, float dt)
+        {
+            float bend = Mathf.Lerp(Mathf.Lerp(5f, 11f, gait) + (forward - .5f) * gait * 13f,
+                Mathf.Lerp(42f, 88f, forward) + fastRun * 7f, running) + variation * gait * 5f;
+            float restoring = Mathf.Lerp(Mathf.Lerp(53f, 95f, gait), 218f, running);
+            float damping = elbowDamping + Mathf.Lerp(2.2f, 6f, running);
+            float gravity = Physics.gravity.magnitude * armGravityInfluence / Mathf.Max(.18f, hand.limb.LowerLength);
+            dt = Mathf.Min(dt, .08f);
+            // Integrate the forearm around the elbow. Muscle drive sets the bend while
+            // gravity pulls it downward and the moving shoulder carries it through reversals.
+            int steps = Mathf.Max(1, Mathf.CeilToInt(dt * 100f));
+            float interval = dt / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                float gravityPull = Mathf.Sin((hand.swingAngle + hand.elbowFlex) * Mathf.Deg2Rad) *
+                    gravity * Mathf.Rad2Deg;
+                float acceleration = restoring * (bend - hand.elbowFlex) - gravityPull -
+                    damping * hand.elbowVelocity - hand.swingVelocity * Mathf.Lerp(1.3f, 2f, running);
+                hand.elbowVelocity += acceleration * interval;
+                hand.elbowFlex += hand.elbowVelocity * interval;
+                float limited = Mathf.Clamp(hand.elbowFlex, 4f, 107f);
+                if (limited != hand.elbowFlex) hand.elbowVelocity = 0f;
+                hand.elbowFlex = limited;
+            }
+            float wristTarget = Mathf.Clamp(-hand.elbowVelocity * .032f - hand.swingVelocity * .014f, -9f, 9f);
+            hand.wristLag = Mathf.SmoothDamp(hand.wristLag, wristTarget, ref hand.wristVelocity, .088f, 110f, dt);
+            return hand.elbowFlex;
+        }
+
+        private void KeepArmOutside(Hand hand, int side, Quaternion frame, Vector3 palm, float reach, float room,
             ref Vector3 wrist, ref Vector3 elbow)
         {
+            ProceduralLimb limb = hand.limb;
             Vector3 outward = frame * (Vector3.right * side);
             Vector3 forward = frame * Vector3.forward;
             Vector3 up = frame * Vector3.up;
@@ -1439,28 +1706,45 @@ namespace EcoElectry.Unity.Player
                 float frontClearance = Mathf.Lerp(.19f, .44f, across);
                 wrist += forward * Mathf.Max(0f, frontClearance - Vector3.Dot(fromChest, forward));
             }
-            for (int pass = 0; pass < 5; pass++)
+            // An empty hand presents its thin edge to the body. Use its actual
+            // thickness for the free swing and give a reaching wrist more room.
+            float elbowRadius = Mathf.Lerp(hand.palmLength * .71f, .060f, room);
+            float forearmRadius = Mathf.Lerp(hand.palmLength * .55f, .052f, room);
+            float palmRadius = Mathf.Lerp(hand.palmLength * .46f, .071f, room);
+            float fingerRadius = Mathf.Lerp(hand.palmLength * .34f, .061f, room);
+            for (int pass = 0; pass < 7; pass++)
             {
                 limb.Predict(wrist, elbow, out Vector3 joint, out Vector3 tip);
-                float elbowOverlap = ArmOverlap(joint, .060f, outward, forward, up);
-                float nearElbow = ArmOverlap(Vector3.Lerp(joint, tip, .24f), .052f, outward, forward, up);
-                float nearWrist = ArmOverlap(Vector3.Lerp(joint, tip, .72f), .050f, outward, forward, up);
+                float upperOverlap = armClothing != null ? armClothing.Overlap(
+                    Vector3.Lerp(limb.Upper.position, joint, .86f), hand.palmLength * .73f + .002f, side) : 0f;
+                float elbowOverlap = ArmOverlap(joint, elbowRadius, side, outward, forward, up, room);
+                float nearElbow = ArmOverlap(Vector3.Lerp(joint, tip, .24f), forearmRadius, side, outward, forward, up, room);
+                float wristRadius = Mathf.Lerp(forearmRadius * .87f, .050f, room);
+                float nearWrist = ArmOverlap(Vector3.Lerp(joint, tip, .72f), wristRadius, side, outward, forward, up, room);
                 float lowerArmOverlap = Mathf.Max(nearElbow, nearWrist);
-                float palmOverlap = ArmOverlap(tip + palmDirection * .038f, .071f, outward, forward, up);
-                float fingerOverlap = ArmOverlap(tip + palmDirection * .094f, .061f, outward, forward, up);
+                float palmOverlap = ArmOverlap(tip + palmDirection * Mathf.Lerp(hand.palmLength * .63f, .038f, room),
+                    palmRadius, side, outward, forward, up, room);
+                float fingerOverlap = ArmOverlap(tip + palmDirection * Mathf.Lerp(hand.palmLength * 1.56f, .094f, room),
+                    fingerRadius, side, outward, forward, up, room);
                 float handOverlap = Mathf.Max(palmOverlap, fingerOverlap);
-                float armOverlap = Mathf.Max(elbowOverlap, lowerArmOverlap);
+                float armOverlap = Mathf.Max(upperOverlap, Mathf.Max(elbowOverlap, lowerArmOverlap));
                 if (Mathf.Max(armOverlap, handOverlap) < .001f) break;
                 // Reach around the front edge of the jacket. The free swing stays alongside the thigh.
                 float frontBias = reach * Mathf.InverseLerp(.03f, .21f, Vector3.Dot(tip - chest.position, forward));
-                wrist += Vector3.Lerp(outward, forward, frontBias) * Mathf.Min(.12f, handOverlap * 1.12f) +
-                    outward * Mathf.Min(.11f, Mathf.Max(elbowOverlap * .73f, lowerArmOverlap));
-                elbow += outward * Mathf.Min(.64f, armOverlap * 9f);
+                float armPush = Mathf.Min(.11f, Mathf.Max(upperOverlap * .34f, Mathf.Max(elbowOverlap * .51f, lowerArmOverlap)));
+                float palmPush = Mathf.Min(.12f, handOverlap * Mathf.Lerp(1.04f, 1.12f, room));
+                float lateralPalm = palmPush * (1f - frontBias);
+                float lateralPush = Mathf.Lerp(Mathf.Max(armPush, lateralPalm), armPush + lateralPalm, room);
+                wrist += outward * lateralPush + forward * (palmPush * frontBias);
+                wrist += up * (Mathf.Min(.003f, Mathf.Max(elbowOverlap, upperOverlap) * .25f) * (1f - room));
+                elbow += outward * Mathf.Min(.64f, armOverlap * Mathf.Lerp(5f, 9f, room));
             }
         }
 
-        private float ArmOverlap(Vector3 point, float radius, Vector3 outward, Vector3 forward, Vector3 up)
+        private float ArmOverlap(Vector3 point, float radius, int side, Vector3 outward, Vector3 forward, Vector3 up, float reach)
         {
+            float clothing = armClothing?.Overlap(point, radius + .002f, side) ?? 0f;
+            if (armClothing != null && reach < .001f) return clothing;
             Vector3 fromChest = point - chest.position;
             float height = Vector3.Dot(fromChest, up);
             float hipHeight = Vector3.Dot(hips.position - chest.position, up);
@@ -1468,7 +1752,7 @@ namespace EcoElectry.Unity.Player
             Vector3 axis = Vector3.Lerp(hips.position, chest.position, blend);
             Vector3 fromAxis = point - axis;
             float depth = Mathf.Abs(Vector3.Dot(fromAxis, forward));
-            float waist = Mathf.Lerp(.192f, .182f, blend);
+            float waist = Mathf.Lerp(Mathf.Lerp(.151f, .146f, blend), Mathf.Lerp(.192f, .182f, blend), reach);
             float front = Mathf.Lerp(.124f, .129f, blend);
             float trunk = 0f;
             if (height >= hipHeight - .065f - radius && height <= .23f + radius && depth < front + radius)
@@ -1477,17 +1761,18 @@ namespace EcoElectry.Unity.Player
                 float boundary = waist * Mathf.Sqrt(1f - edge * edge);
                 trunk = boundary + radius - Vector3.Dot(fromAxis, outward);
             }
-            float left = TrouserOverlap(point, radius, leftFoot.limb, outward);
-            float right = TrouserOverlap(point, radius, rightFoot.limb, outward);
-            return Mathf.Max(0f, Mathf.Max(trunk, Mathf.Max(left, right)));
+            float left = TrouserOverlap(point, radius, leftFoot.limb, outward, reach);
+            float right = TrouserOverlap(point, radius, rightFoot.limb, outward, reach);
+            float proxy = Mathf.Max(0f, Mathf.Max(trunk, Mathf.Max(left, right)));
+            return armClothing == null ? proxy : Mathf.Max(clothing, proxy * reach);
         }
 
-        private static float TrouserOverlap(Vector3 point, float radius, ProceduralLimb leg, Vector3 outward)
+        private static float TrouserOverlap(Vector3 point, float radius, ProceduralLimb leg, Vector3 outward, float reach)
         {
             Vector3 segment = leg.Lower.position - leg.Upper.position;
             float t = Mathf.Clamp01(Vector3.Dot(point - leg.Upper.position, segment) / segment.sqrMagnitude);
             Vector3 displacement = point - (leg.Upper.position + segment * t);
-            float separation = Mathf.Lerp(.112f, .101f, t) + radius;
+            float separation = Mathf.Lerp(.092f, .082f, t) + reach * .02f + radius;
             if (displacement.sqrMagnitude >= separation * separation) return 0f;
             float along = Vector3.Dot(displacement, outward);
             return Mathf.Sqrt(separation * separation - displacement.sqrMagnitude + along * along) - along;
@@ -1512,23 +1797,36 @@ namespace EcoElectry.Unity.Player
             Transform Bone(HumanBodyBones l, HumanBodyBones r) => avatar.GetBoneTransform(left ? l : r);
             Transform wrist = Bone(HumanBodyBones.LeftHand, HumanBodyBones.RightHand);
             Transform middle = Bone(HumanBodyBones.LeftMiddleProximal, HumanBodyBones.RightMiddleProximal);
-            Vector3 fingerForward = (middle.position - wrist.position).normalized;
+            Vector3 palm = middle.position - wrist.position;
+            Vector3 fingerForward = palm.normalized;
             Quaternion handFrame = HandFrame(fingerForward, player.up);
             var hand = new Hand
             {
                 limb = new ProceduralLimb(Bone(HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm),
-                    Bone(HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm), wrist, handFrame),
-                fingers = new Transform[15], rests = new Quaternion[15], curlAxes = new Vector3[15]
+                    Bone(HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm), wrist, handFrame, .0007f),
+                fingers = new Transform[15], rests = new Quaternion[15], curlAxes = new Vector3[15],
+                palmLength = palm.magnitude
             };
             int first = (int)(left ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal);
-            Vector3 curlAxis = Vector3.Cross(fingerForward, -player.up).normalized;
             for (int i = 0; i < hand.fingers.Length; i++)
             {
                 Transform finger = avatar.GetBoneTransform((HumanBodyBones)(first + i));
                 hand.fingers[i] = finger;
                 if (finger == null) continue;
                 hand.rests[i] = finger.localRotation;
+                Transform neighbor = avatar.GetBoneTransform((HumanBodyBones)(first + (i % 3 == 2 ? i - 1 : i + 1)));
+                Vector3 phalanx = neighbor == null ? fingerForward : (neighbor.position - finger.position) * (i % 3 == 2 ? -1f : 1f);
+                Vector3 curlAxis = Vector3.Cross(phalanx.normalized, handFrame * Vector3.down).normalized;
                 hand.curlAxes[i] = finger.InverseTransformDirection(curlAxis);
+                if (i % 3 == 0)
+                    hand.splayAxes[i / 3] = finger.InverseTransformDirection(handFrame * Vector3.up);
+                if (i % 3 == 2)
+                    hand.distalTips[i / 3] = finger.InverseTransformVector(phalanx * .91f);
+                if (i == 0)
+                {
+                    float side = Mathf.Sign(Vector3.Dot(phalanx, handFrame * Vector3.right));
+                    hand.thumbOppositionAxis = finger.InverseTransformDirection(handFrame * Vector3.down * side);
+                }
             }
             return hand;
         }
@@ -1575,19 +1873,21 @@ namespace EcoElectry.Unity.Player
                 var restPose = new Mesh();
                 skin.BakeMesh(restPose);
                 var vertices = restPose.vertices;
+                if (capsule != null && armClothing == null && skin.sharedMesh.boneWeights.Length == vertices.Length)
+                    armClothing = new ArmClothingContact(skin, vertices, player, player.InverseTransformPoint(hips.position).y,
+                        leftHand.limb.Upper, rightHand.limb.Upper);
                 UnityEngine.Object.Destroy(restPose);
-                float cutoff = neck.position.y + .022f;
                 Vector3 neckPosition = model.InverseTransformPoint(neck.position);
+                // Leave the full collar and shoulder seams below the jaw on both rigs.
+                float cutoff = neckPosition.y + (capsule != null ? .065f : .022f);
                 var aboveNeck = new bool[vertices.Length];
                 var skinInsideNeck = new bool[vertices.Length];
-                var skinInsideCuff = new bool[vertices.Length];
                 for (int i = 0; i < vertices.Length; i++)
                 {
                     Vector3 point = skin.transform.TransformPoint(vertices[i]);
                     Vector3 local = model.InverseTransformPoint(point);
-                    aboveNeck[i] = point.y > cutoff;
+                    aboveNeck[i] = local.y > cutoff;
                     skinInsideNeck[i] = Mathf.Abs(local.x - neckPosition.x) < .115f && local.y > neckPosition.y - .13f;
-                    skinInsideCuff[i] = SkinUnderCuff(point, leftHand.limb) || SkinUnderCuff(point, rightHand.limb);
                 }
                 Material[] materials = skin.sharedMaterials;
                 for (int submesh = 0; submesh < mesh.subMeshCount; submesh++)
@@ -1600,9 +1900,7 @@ namespace EcoElectry.Unity.Player
                     {
                         int a = source[i], b = source[i + 1], c = source[i + 2];
                         if (aboveNeck[a] || aboveNeck[b] || aboveNeck[c]) continue;
-                        // A face spanning the cuff also covers the exposed forearm outside it.
-                        if (skinSlot && (skinInsideNeck[a] || skinInsideNeck[b] || skinInsideNeck[c] ||
-                            skinInsideCuff[a] && skinInsideCuff[b] && skinInsideCuff[c])) continue;
+                        if (skinSlot && (skinInsideNeck[a] || skinInsideNeck[b] || skinInsideNeck[c])) continue;
                         visible.Add(a);
                         visible.Add(b);
                         visible.Add(c);
@@ -1623,14 +1921,6 @@ namespace EcoElectry.Unity.Player
             }
             if (dither != null && dither.isSupported)
                 AddBodyLinings(neck, dither);
-        }
-
-        private static bool SkinUnderCuff(Vector3 point, ProceduralLimb arm)
-        {
-            Vector3 axis = (arm.Tip.position - arm.Lower.position).normalized;
-            Vector3 fromElbow = point - arm.Lower.position;
-            float along = Vector3.Dot(fromElbow, axis);
-            return along > -.060f && along < .046f && (fromElbow - axis * along).sqrMagnitude < .052f * .052f;
         }
 
         private void AddBodyLinings(Transform neck, Shader shader)
@@ -1655,14 +1945,17 @@ namespace EcoElectry.Unity.Player
             liningMesh.RecalculateNormals();
             liningMaterial = new Material(shader) { name = "Sombra interior de la chaqueta" };
             liningMaterial.SetFloat(BodyLining, 1f);
-            AddLining("Forro interior del cuello", chest, neck.position - player.up * .072f + player.forward * .014f,
-                player.rotation, new Vector3(.146f, .15f, .132f));
+            float shoulderSpan = Vector3.Distance(leftHand.limb.Upper.position, rightHand.limb.Upper.position);
+            Vector3 neckSize = capsule == null ? new Vector3(.146f, .15f, .132f) :
+                new Vector3(.24f, .33f, .22f) * shoulderSpan;
+            Vector3 neckCenter = neck.position - player.up * (capsule == null ? .072f : .032f) + player.forward * .014f;
+            AddLining("Forro interior del cuello", chest, neckCenter, player.rotation, neckSize);
             foreach (var hand in new[] { leftHand, rightHand })
             {
                 ProceduralLimb arm = hand.limb;
                 Vector3 axis = (arm.Tip.position - arm.Lower.position).normalized;
                 MeshRenderer cuff = AddLining("Forro opaco de la manga", arm.Lower, arm.Lower.position + axis * .022f,
-                    Quaternion.LookRotation(Vector3.Cross(axis, player.up), axis), Vector3.one * .041f);
+                    Quaternion.LookRotation(Vector3.Cross(axis, player.up), axis), Vector3.one * .025f);
                 var properties = new MaterialPropertyBlock();
                 properties.SetFloat(BodyLining, 2f);
                 cuff.SetPropertyBlock(properties);
@@ -1684,7 +1977,7 @@ namespace EcoElectry.Unity.Player
             return renderer;
         }
 
-        private GameObject CopyVisual(GameObject source, Transform socket, bool flashlight, bool physicalFlashlight)
+        private GameObject CopyVisual(GameObject source, Transform socket, bool flashlight)
         {
             if (source == null) return null;
             var clone = new GameObject(flashlight ? "Linterna en mano" : "Objeto en mano");
@@ -1735,10 +2028,13 @@ namespace EcoElectry.Unity.Player
             clone.transform.localRotation = Quaternion.Euler(0f, flashlight ? 90f : -15f, 0f);
             clone.transform.localPosition = new Vector3(0f, -.039f, .084f) -
                 clone.transform.localRotation * (bounds.center * scaleFactor);
-            if (physicalFlashlight)
+            if (flashlight)
             {
-                clone.transform.localPosition = new Vector3(-.018f, -.080f, .063f) -
-                    clone.transform.localRotation * (new Vector3(.22f, -.29f, 0f) * scaleFactor);
+                Transform grip = source.transform.Find("Puente de agarre");
+                Vector3 gripCenter = grip != null ? grip.localPosition : new Vector3(.22f, -.29f, 0f);
+                float palmSize = leftHand.palmLength;
+                clone.transform.localPosition = new Vector3(0f, -palmSize * .63f, palmSize * 1.24f) -
+                    clone.transform.localRotation * (gripCenter * scaleFactor);
                 lampBoundsCenter = clone.transform.localPosition + clone.transform.localRotation * (bounds.center * scaleFactor);
                 lampBoundsExtents = new Vector3(bounds.extents.z, bounds.extents.y, bounds.extents.x) * scaleFactor + Vector3.one * .006f;
             }

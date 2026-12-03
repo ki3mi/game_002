@@ -50,6 +50,7 @@ Shader "EcoElectry/First Person Body Dither"
             float4 _BodyRightShoulder;
             float4 _BodyLeftElbow;
             float4 _BodyRightElbow;
+            float4 _BodyForward;
             float _BodyLining;
             float _CabinBody;
             float4 _BodyLeftWrist;
@@ -73,9 +74,12 @@ Shader "EcoElectry/First Person Body Dither"
                 if (_BodyLining > .5)
                 {
                     float rim = smoothstep(.29, .5, length(input.uv - .5));
-                    if (_BodyLining < 1.5 || _CabinBody > .5)
-                        clip(smoothstep(lerp(.075, .17, _CabinBody), lerp(.15, .22, _CabinBody), depth) * (1.0 - rim * .24) - threshold);
-                    color = half4(shadow * lerp(.88h, 1.h, rim), 1.h);
+                    if (_CabinBody > .5)
+                        clip(smoothstep(.17, .22, depth) * (1.0 - rim * .16) - threshold);
+                    else if (_BodyLining < 1.5)
+                        clip(smoothstep(.030, .055, depth) * (1.0 - rim * .12) - threshold);
+                    half3 lining = SRGBToLinear(half3(.105h, .118h, .145h));
+                    color = half4(lerp(lining, shadow, _CabinBody) * lerp(.90h, 1.h, rim), 1.h);
                     return;
                 }
                 float3 left = input.positionWS - _BodyLeftShoulder.xyz;
@@ -88,10 +92,14 @@ Shader "EcoElectry/First Person Body Dither"
                 float forearm = max(ArmCoverage(input.positionWS - _BodyLeftElbow.xyz, _BodyLeftWrist.xyz - _BodyLeftElbow.xyz),
                     ArmCoverage(input.positionWS - _BodyRightElbow.xyz, _BodyRightWrist.xyz - _BodyRightElbow.xyz));
                 arm = smoothstep(.18, .65, max(arm, forearm));
-                float across = smoothstep(.125, .255, abs(viewPosition.x));
-                float belowShoulder = 1.0 - smoothstep(-.14, -.055, max(left.y, right.y));
-                float cutoff = lerp(.095, .20, down * (1.0 - across * belowShoulder));
-                half coverage = lerp(smoothstep(cutoff, cutoff + .045, depth), 1.0, arm);
+                float central = 1.0 - smoothstep(.075, .19, abs(viewPosition.x));
+                float shoulderBand = smoothstep(-.20, -.065, fromShoulderCenter.y);
+                // The backward weight transfer can bring the chest forward under a steep view.
+                float3 fromShouldersToEye = GetCameraPositionWS() - (input.positionWS - fromShoulderCenter);
+                float eyeFront = dot(fromShouldersToEye, _BodyForward.xyz);
+                float overCollar = 1.0 - smoothstep(.095, .25, eyeFront);
+                float cutoff = .075 + down * central * shoulderBand * (.075 + .09 * overCollar * (1.0 - _CabinBody));
+                half coverage = lerp(smoothstep(cutoff, cutoff + .04, depth), smoothstep(.035, .065, depth), arm);
                 // Clear the seat-side body near the fixed camera while keeping the arms visible on the wheel.
                 float cabinCoverage = lerp(smoothstep(.34, .42, depth), smoothstep(.105, .18, depth), arm);
                 coverage *= lerp(1.0, cabinCoverage, _CabinBody);

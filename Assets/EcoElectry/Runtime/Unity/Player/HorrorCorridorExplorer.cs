@@ -32,8 +32,11 @@ namespace EcoElectry.Unity.Player
         [SerializeField, Min(0.1f)] private float stepLength = 0.72f;
         [SerializeField, Min(0.1f)] private float jumpHeight = 0.64f;
 
-        private const float JumpAnticipation = .075f;
-        private const float JumpBuffer = .13f;
+        private const float JumpAnticipation = .13f;
+        private const float JumpBuffer = .15f;
+        private const float JumpGroundGrace = .09f;
+        private const float GroundStickSpeed = 2f;
+        private const float TerminalFallSpeed = 28f;
 
         private CharacterController body;
         private InputAction move;
@@ -45,17 +48,19 @@ namespace EcoElectry.Unity.Player
         private CorridorFlicker flashlightFlicker;
         private SurvivalScene survival;
         private float flashlightIntensity;
+        private float flashlightAimDistance, flashlightFarTime;
         private Transform flashlightMount;
         private Pose flashlightMountPose;
         private Vector3 velocity;
         private float fallSpeed;
-        private float jumpBuffer, jumpWindup, airTime;
-        private bool jumped;
+        private float jumpBuffer, jumpWindup, airTime, jumpGroundGrace;
+        private bool jumped, jumpContactThisFrame;
         private float pitch;
         private float stepDistance;
         private AudioSource footsteps;
+        private AudioSource jumpContacts;
         private AudioClip[] concreteSteps;
-        private AudioClip concreteLanding;
+        private AudioClip concreteLanding, concreteHeavyLanding;
         private int stepSoundIndex;
         private AudioSource schoolAmbience;
         private bool sprintLatched;
@@ -107,11 +112,12 @@ namespace EcoElectry.Unity.Player
             walkIntent = Vector3.zero;
             presentation?.Reset();
             fallSpeed = 0f;
-            jumpBuffer = jumpWindup = airTime = 0f;
-            jumped = false;
+            jumpBuffer = jumpWindup = airTime = jumpGroundGrace = 0f;
+            jumped = jumpContactThisFrame = false;
             pitch = 0f;
             cameraDistance = -1f;
             cameraMotion = cameraMotionVelocity = Vector3.zero;
+            flashlightAimDistance = flashlightFarTime = 0f;
             stepDistance = 0f;
             sprintLatched = false;
             fastSprintRequested = false;
@@ -134,8 +140,12 @@ namespace EcoElectry.Unity.Player
             var footEmitter = new GameObject("Pisadas del jugador");
             footEmitter.transform.SetParent(transform, false);
             footsteps = GameplayAudio.AddSource(footEmitter, 6f);
-            concreteSteps = Resources.LoadAll<AudioClip>("Pisadas/SueloDuro");
-            concreteLanding = Resources.Load<AudioClip>("Pisadas/Aterrizaje_Concreto");
+            var jumpEmitter = new GameObject("Impulso y aterrizaje");
+            jumpEmitter.transform.SetParent(transform, false);
+            jumpContacts = GameplayAudio.AddSource(jumpEmitter, 7f);
+            concreteSteps = Resources.LoadAll<AudioClip>("Pisadas/Concreto");
+            concreteLanding = Resources.Load<AudioClip>("Pisadas/Impactos/Aterrizaje_Concreto_Suave");
+            concreteHeavyLanding = Resources.Load<AudioClip>("Pisadas/Impactos/Aterrizaje_Concreto_Fuerte");
             sprint = controls.FindAction("Player/Sprint")?.Clone();
             jump = controls.FindAction("Player/Jump")?.Clone() ??
                 new InputAction("Jump", InputActionType.Button, "<Keyboard>/space");
@@ -177,6 +187,7 @@ namespace EcoElectry.Unity.Player
             toggleLight?.Disable();
             brightness?.Close();
             if (footsteps != null) footsteps.Stop();
+            if (jumpContacts != null) jumpContacts.Stop();
             if (schoolAmbience != null) schoolAmbience.Stop();
             stepDistance = 0f;
             if (flashlightFlicker != null && flashlight != null) flashlight.intensity = flashlightIntensity;
@@ -187,8 +198,8 @@ namespace EcoElectry.Unity.Player
             presentation?.Release();
             cameraMotion = cameraMotionVelocity = Vector3.zero;
             fallSpeed = 0f;
-            jumpBuffer = jumpWindup = airTime = 0f;
-            jumped = false;
+            jumpBuffer = jumpWindup = airTime = jumpGroundGrace = 0f;
+            jumped = jumpContactThisFrame = false;
             sprintLatched = false;
             SetCursorLocked(false);
         }
@@ -218,11 +229,12 @@ namespace EcoElectry.Unity.Player
         private void Update()
         {
             walkIntent = Vector3.zero;
+            jumpContactThisFrame = false;
             if (survival != null && survival.BlocksExplorerInput)
             {
                 velocity = Vector3.zero;
                 groundVelocity = Vector3.zero;
-                jumpBuffer = jumpWindup = 0f;
+                jumpBuffer = jumpWindup = jumpGroundGrace = 0f;
                 return;
             }
             if (Time.deltaTime <= 0f) return;
@@ -289,6 +301,7 @@ namespace EcoElectry.Unity.Player
             // between contacts instead of speeding up and braking with each ankle.
             speed *= Mathf.Lerp(1f, .45f, strafe) * Mathf.Lerp(1f, sprinting ? .79f : .70f, diagonal) *
                 Mathf.Lerp(1f, .88f, -input.y);
+            float recoverySpeed = presentation?.LandingMovementScale ?? 1f;
             Vector3 direction = transform.TransformDirection(new Vector3(input.x, 0f, input.y));
             if (sprinting && body.isGrounded && HasStairTreads(direction.normalized))
             {
@@ -296,65 +309,97 @@ namespace EcoElectry.Unity.Player
                 fastSprint = false;
                 sprinting = false;
             }
-            Vector3 target = direction * speed;
+            Vector3 target = direction * (speed * recoverySpeed);
             walkIntent = target;
             bool wasGrounded = body.isGrounded && !jumped;
             presentation?.SetGaitOptions(sprinting, fastSprint, sprintMultiplier * walkSpeed,
                 terrainFootAdjustment, stepLeadCorrection);
             Vector3 previousVelocity = velocity;
-            float steering = airTime > .11f || jumped ? .57f : 1f;
-            velocity = Vector3.MoveTowards(velocity, target, speed * dt * steering / accelerationTime);
-            float gravity = Physics.gravity.y;
-            if (wasGrounded) fallSpeed = -2f;
-            float anticipation = 0f;
-            if (wasGrounded && jumpBuffer > 0f && jumpWindup <= 0f)
-            {
-                jumpWindup = JumpAnticipation;
-                jumpBuffer = 0f;
-            }
-            jumpBuffer = Mathf.Max(0f, jumpBuffer - dt);
-            if (jumpWindup > 0f)
-            {
-                jumpWindup = wasGrounded ? Mathf.Max(0f, jumpWindup - dt) : 0f;
-                if (wasGrounded && jumpWindup <= 0f)
-                {
-                    fallSpeed = Mathf.Sqrt(-2f * gravity * jumpHeight);
-                    jumped = true;
-                }
-                else if (wasGrounded)
-                    anticipation = 1f - jumpWindup / JumpAnticipation;
-            }
-            Vector3 before = transform.position;
-            bool integrateGravity = !wasGrounded || jumped;
-            float verticalStep = fallSpeed + (integrateGravity ? gravity * dt * .5f : 0f);
-            if (integrateGravity) fallSpeed += gravity * dt;
+            jumpContactThisFrame = false;
+            // Air input steers the launch momentum. Releasing the keys preserves it.
+            if (wasGrounded || input.sqrMagnitude > .001f)
+                velocity = Vector3.MoveTowards(velocity, target,
+                    speed * dt * (wasGrounded ? 1f : .43f) / accelerationTime);
+            float gravity = Mathf.Min(-.01f, Physics.gravity.y);
+            bool launching = ResolveJump(wasGrounded && recoverySpeed > .64f, dt, out float anticipation);
+            if (launching) fallSpeed = Mathf.Sqrt(-2f * gravity * jumpHeight);
+            bool groundedMove = wasGrounded && !launching;
+            float verticalSpeed = groundedMove ? -GroundStickSpeed : fallSpeed;
+            float descentTime = jumped ? Mathf.Clamp(dt - fallSpeed / -gravity, 0f, dt) : 0f;
+            // Preserve takeoff and use a slightly stronger pull during the jump's descent.
+            float extraGravity = gravity * .22f;
+            float baseFallSpeed = Mathf.Max(-TerminalFallSpeed, fallSpeed + gravity * dt);
+            float nextFallSpeed = groundedMove ? 0f : Mathf.Max(-TerminalFallSpeed, baseFallSpeed + extraGravity * descentTime);
+            float verticalDistance = groundedMove ? verticalSpeed * dt :
+                ((fallSpeed + baseFallSpeed) * dt + (nextFallSpeed - baseFallSpeed) * descentTime) * .5f;
             Vector3 displacement = (previousVelocity + velocity) * (.5f * dt);
-            if (wasGrounded && !jumped && presentation != null && terrainFootAdjustment > 0f)
+            if (groundedMove && presentation != null && terrainFootAdjustment > 0f)
                 displacement += presentation.TerrainSteering(direction, dt);
-            CollisionFlags contacts = body.Move(displacement + Vector3.up * (verticalStep * dt));
-            if ((contacts & CollisionFlags.Above) != 0 && fallSpeed > 0f) fallSpeed = 0f;
-            bool onGround = (contacts & CollisionFlags.Below) != 0 && !(jumped && fallSpeed > 0f);
+
+            Vector3 before = transform.position;
+            CollisionFlags contacts = body.Move(displacement + Vector3.up * verticalDistance);
+            Vector3 actual = transform.position - before;
+            fallSpeed = (contacts & CollisionFlags.Above) != 0 && nextFallSpeed > 0f ? 0f : nextFallSpeed;
+            bool onGround = (contacts & CollisionFlags.Below) != 0 && verticalDistance <= 0f;
+            if (launching && actual.y > .0001f)
+            {
+                jumped = jumpContactThisFrame = true;
+                stepDistance = 0f;
+                PlayJumpContact(0f, true, actual);
+            }
+
             float impact = 0f;
             if (onGround)
             {
                 if (jumped || airTime >= .12f)
                 {
-                    impact = -fallSpeed;
+                    float contactGravity = gravity + (descentTime > 0f ? extraGravity : 0f);
+                    float impactVelocity = Mathf.Sqrt(Mathf.Max(0f, verticalSpeed * verticalSpeed +
+                        2f * contactGravity * Mathf.Min(0f, actual.y)));
+                    impact = Mathf.Min(Mathf.Max(0f, -fallSpeed), impactVelocity);
                     stepDistance = 0f;
-                    if (impact > 2f) PlayLanding(impact);
+                    jumpContactThisFrame = true;
+                    if (jumped || impact > 2f) PlayJumpContact(impact, false, Vector3.zero);
                 }
                 jumped = false;
                 airTime = 0f;
+                fallSpeed = 0f;
             }
-            else airTime += dt;
-            bool leavingLedge = airTime >= .065f && fallSpeed < -2.45f;
+            else
+            {
+                airTime += dt;
+                if (groundedMove) fallSpeed = gravity * dt;
+            }
+            bool leavingLedge = airTime >= .06f && fallSpeed < -.45f;
             presentation?.SetVerticalMotion(anticipation, jumped || leavingLedge, fallSpeed, impact);
 
-            Vector3 actual = transform.position - before;
             actual.y = 0f;
-            float distance = onGround ? actual.magnitude : 0f;
-            groundVelocity = distance > 0f ? actual / dt : Vector3.zero;
-            if (presentation == null) UpdateUnriggedFootsteps(distance, sprinting && speed > walkSpeed);
+            groundVelocity = actual / dt;
+            if (presentation == null && onGround && !jumpContactThisFrame)
+                UpdateUnriggedFootsteps(actual.magnitude, sprinting && speed > walkSpeed);
+        }
+
+        private bool ResolveJump(bool supported, float dt, out float anticipation)
+        {
+            anticipation = 0f;
+            jumpGroundGrace = supported ? JumpGroundGrace : Mathf.Max(0f, jumpGroundGrace - dt);
+            if (!jumped && jumpBuffer > 0f && jumpWindup <= 0f && jumpGroundGrace > 0f)
+            {
+                jumpWindup = supported ? JumpAnticipation : dt;
+                jumpBuffer = 0f;
+            }
+            jumpBuffer = Mathf.Max(0f, jumpBuffer - dt);
+            if (jumpWindup <= 0f) return false;
+            if (jumpGroundGrace <= 0f)
+            {
+                jumpWindup = 0f;
+                return false;
+            }
+            jumpWindup = Mathf.Max(0f, jumpWindup - dt);
+            anticipation = supported ? Mathf.SmoothStep(0f, 1f, 1f - jumpWindup / JumpAnticipation) : 0f;
+            if (jumpWindup > 0f) return false;
+            jumpGroundGrace = 0f;
+            return true;
         }
 
         private bool HasStairTreads(Vector3 direction)
@@ -400,19 +445,23 @@ namespace EcoElectry.Unity.Player
         {
             if (concreteSteps.Length == 0 || footsteps == null) return;
             footsteps.transform.position = contact + Vector3.up * .06f;
-            footsteps.pitch = Mathf.Lerp(.95f, 1.06f, strength) * Random.Range(.97f, 1.03f);
-            footsteps.PlayOneShot(concreteSteps[stepSoundIndex], Mathf.Lerp(.13f, .27f, strength));
+            footsteps.pitch = Mathf.Lerp(.96f, 1.04f, strength) * Random.Range(.97f, 1.03f);
+            footsteps.PlayOneShot(concreteSteps[stepSoundIndex], Mathf.Lerp(.25f, .39f, strength));
             stepSoundIndex = (stepSoundIndex + 1) % concreteSteps.Length;
         }
 
-        private void PlayLanding(float impact)
+        private void PlayJumpContact(float impact, bool takeoff, Vector3 offsetFromContact)
         {
-            if (concreteLanding == null || footsteps == null) return;
+            AudioClip clip = takeoff
+                ? concreteSteps.Length > 0 ? concreteSteps[stepSoundIndex] : null
+                : impact >= 6.8f && concreteHeavyLanding != null ? concreteHeavyLanding : concreteLanding;
+            if (clip == null || jumpContacts == null) return;
             float weight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 7.8f, impact));
             Bounds capsule = body.bounds;
-            footsteps.transform.position = new Vector3(capsule.center.x, capsule.min.y + .06f, capsule.center.z);
-            footsteps.pitch = Mathf.Lerp(1.05f, .85f, weight);
-            footsteps.PlayOneShot(concreteLanding, Mathf.Lerp(.17f, .54f, weight));
+            jumpContacts.transform.position = new Vector3(capsule.center.x, capsule.min.y + .06f, capsule.center.z) -
+                offsetFromContact;
+            jumpContacts.pitch = takeoff ? 1.04f : Mathf.Lerp(1.06f, .94f, weight);
+            jumpContacts.PlayOneShot(clip, takeoff ? .20f : Mathf.Lerp(.30f, .75f, weight));
         }
 
         private void LateUpdate()
@@ -433,19 +482,27 @@ namespace EcoElectry.Unity.Player
             else if (CanReach) presentation.Interact(action);
         }
 
-        internal void FollowProp(Transform prop) => presentation?.FollowProp(prop);
+        internal void FollowProp(Transform prop, HandGripKind kind = HandGripKind.Cassette, Transform surface = null) =>
+            presentation?.FollowProp(prop, kind, surface);
 
         internal Transform PropGrip => presentation?.PropGrip;
 
-        internal void CarryProp() => presentation?.CarryProp();
+        internal void CarryProp(Transform surface) => presentation?.CarryProp(surface);
 
-        internal void ShowHeldItem(GameObject model, bool flashlight = false)
+        internal void SetPracticeGrip(HandGripKind kind, Transform surface = null) => presentation?.SetPracticeGrip(kind, surface);
+
+        internal void ShowPracticeFlashlight(GameObject model) => ApplyHeldItem(model, true, true);
+
+        internal void ShowHeldItem(GameObject model, bool flashlight = false) =>
+            ApplyHeldItem(model, flashlight, flashlight && usePhysicalFlashlight);
+
+        private void ApplyHeldItem(GameObject model, bool flashlight, bool physical)
         {
             if (presentation == null) return;
-            bool physical = flashlight && usePhysicalFlashlight;
-            if (physical) model = InspectionModels.ClosedFlashlight ?? model;
+            if (flashlight && model != null) model = InspectionModels.ClosedFlashlight ?? model;
             presentation.HoldItem(model, flashlight, physical);
             if (!physical) return;
+            flashlightAimDistance = flashlightFarTime = 0f;
             Transform lens = presentation.LampEmitter;
             this.flashlight.transform.SetParent(lens != null ? lens : flashlightMount, false);
             this.flashlight.transform.SetLocalPositionAndRotation(lens != null ? Vector3.zero : flashlightMountPose.position,
@@ -458,11 +515,11 @@ namespace EcoElectry.Unity.Player
             if (!isActiveAndEnabled || view == null || !view.isActiveAndEnabled) return;
             bool canAnimate = survival?.BlocksExplorerInput != true && !IsImageMenuOpen;
             if (presentation?.LampEmitter != null)
-                presentation.LampAimPoint = AimPoint(flashlight.range);
+                presentation.LampAimPoint = FlashlightAimPoint();
             presentation?.Tick(canAnimate ? groundVelocity : Vector3.zero, canAnimate ? walkIntent : Vector3.zero,
                 walkSpeed, CanReach, body.isGrounded, Time.deltaTime);
             if (presentation == null) return;
-            if (canAnimate && presentation.TakeFootfall(out Vector3 contact, out float strength))
+            if (canAnimate && presentation.TakeFootfall(out Vector3 contact, out float strength) && !jumpContactThisFrame)
                 PlayFootfall(contact, strength);
             if (MaintenanceUi.ReducedMotion)
                 cameraMotion = cameraMotionVelocity = Vector3.zero;
@@ -475,9 +532,31 @@ namespace EcoElectry.Unity.Player
         private Vector3 AimPoint(float range)
         {
             Ray ray = AimRay;
+            return ray.GetPoint(AimDistance(ray, range));
+        }
+
+        private float AimDistance(Ray ray, float range)
+        {
             if (TryAimHit(ray, range, QueryTriggerInteraction.Ignore, out RaycastHit hit))
-                return ray.GetPoint(Mathf.Max(hit.distance, .62f));
-            return ray.GetPoint(range);
+                return Mathf.Max(hit.distance, .62f);
+            return range;
+        }
+
+        private Vector3 FlashlightAimPoint()
+        {
+            Ray ray = AimRay;
+            float distance = AimDistance(ray, flashlight.range);
+            if (flashlightAimDistance == 0f)
+                flashlightAimDistance = distance;
+            else
+            {
+                // A ray can graze a table edge on alternating frames. Keep the near focus
+                // briefly while continuing to follow the player's aim direction.
+                flashlightFarTime = distance > flashlightAimDistance + .60f ? flashlightFarTime + Time.deltaTime : 0f;
+                if (distance <= flashlightAimDistance + .60f || flashlightFarTime >= .10f)
+                    flashlightAimDistance = Mathf.Lerp(flashlightAimDistance, distance, 1f - Mathf.Exp(-Time.deltaTime * 14f));
+            }
+            return ray.GetPoint(flashlightAimDistance);
         }
 
         private void RestoreFirstPerson()

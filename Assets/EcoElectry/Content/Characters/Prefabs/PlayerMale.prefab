@@ -1003,6 +1003,7 @@ GameObject:
   - component: {fileID: 6294217576057077320}
   - component: {fileID: 6428878341154268960}
   - component: {fileID: 5767464705407168525}
+  - component: {fileID: 7058203548300130519}
   m_Layer: 0
   m_Name: PlayerMale
   m_TagString: Untagged
@@ -5000,3 +5001,17 @@ Transform:
   - {fileID: 2017609785651013035}
   m_Father: {fileID: 8192554050253543844}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7058203548300130519
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 720732605885638316}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4043f5fc1fc248cdacbf3d92c3cde44d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Player.PlayerArmDynamics
+  elbowDamping: 4.8
+  gravityInfluence: 0.72

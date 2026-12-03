@@ -1879,6 +1879,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e0050ff510f98d14c99762e4353a37dc, type: 3}
   m_Name:
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Player.LocomotionLabView
+  inspectionModels: {fileID: 11400000, guid: fedfebf97fc95142a3e602bbb436ae3d, type: 2}
 --- !u!114 &1419387641
 MonoBehaviour:
   m_ObjectHideFlags: 0
