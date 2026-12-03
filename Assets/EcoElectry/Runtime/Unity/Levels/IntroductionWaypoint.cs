@@ -16,6 +16,7 @@ namespace EcoElectry.Unity.Levels
         private readonly GameObject banner;
         private float shownAt;
         private int objective;
+        private bool framed;
         internal bool ReachedWorkshop => objective >= 2;
 
         internal IntroductionWaypoint(RectTransform canvas, Font font)
@@ -98,6 +99,18 @@ namespace EcoElectry.Unity.Levels
         {
             if (instruction.text != step) instruction.text = step;
             banner.SetActive(true);
+        }
+
+        internal void SetCameraFraming(bool active)
+        {
+            if (framed == active) return;
+            framed = active;
+            var area = (RectTransform)banner.transform;
+            area.anchorMin = area.anchorMax = active ? Vector2.one : Vector2.up;
+            area.anchoredPosition = active
+                ? new Vector2(-WorkshopRecorder.FrameSide-732f,-WorkshopRecorder.FrameTop-80f)
+                : new Vector2(57,-110);
+            instruction.alignment = active ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
         }
 
         internal void ShowMarker(Camera view, Vector3 positionInWorld, string text, float fadeSeconds = .16f)

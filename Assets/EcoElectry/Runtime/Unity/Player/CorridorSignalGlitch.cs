@@ -22,6 +22,7 @@ namespace EcoElectry.Unity.Player
         private static readonly int Grain = Shader.PropertyToID("_GrainInterference");
         private static readonly int Scare = Shader.PropertyToID("_ScareInterference");
         private static readonly int Specks = Shader.PropertyToID("_DarkSpecks");
+        private static readonly int Snow = Shader.PropertyToID("_TelevisionSnow");
         private Camera targetCamera;
         private UniversalAdditionalCameraData cameraData;
         private Material material;
@@ -35,6 +36,7 @@ namespace EcoElectry.Unity.Player
         internal float GrainInterference { get; set; }
         internal float ScareInterference { get; set; }
         internal float DarkSpecks { get; set; }
+        internal float TelevisionSnow { get; set; }
 
         private void OnEnable()
         {
@@ -68,13 +70,14 @@ namespace EcoElectry.Unity.Player
             float now = Time.time;
             Vector3 glitch = GlitchAt(now);
             float dimming = flickerDepth * flicker.Sample(now);
-            if (glitch.y == 0f && dimming == 0f && GrainInterference == 0f && ScareInterference == 0f) return;
+            if (glitch.y == 0f && dimming == 0f && GrainInterference == 0f && ScareInterference == 0f && TelevisionSnow == 0f) return;
 
             if (ScareInterference > 0f) dimming *= .25f;
             material.SetVector(Signal, new Vector4(glitch.x, glitch.y, glitch.z, dimming));
             material.SetFloat(Grain, ScareInterference > 0f ? Mathf.Min(GrainInterference, .22f) : GrainInterference);
             material.SetFloat(Scare, ScareInterference);
             material.SetFloat(Specks, DarkSpecks);
+            material.SetFloat(Snow, TelevisionSnow);
             cameraData.scriptableRenderer.EnqueuePass(pass);
         }
 
@@ -94,13 +97,15 @@ namespace EcoElectry.Unity.Player
             return new Vector3(bandCenter, direction * displacement, elapsed / pulseDuration);
         }
 
-        private sealed class SignalPass : ScriptableRenderPass
+        internal sealed class SignalPass : ScriptableRenderPass
         {
             private readonly Material material;
+            private readonly string label;
 
-            public SignalPass(Material material)
+            public SignalPass(Material material, string label = "Corridor signal")
             {
                 this.material = material;
+                this.label = label;
                 renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
                 requiresIntermediateTexture = true;
             }
@@ -110,7 +115,7 @@ namespace EcoElectry.Unity.Player
                 UniversalResourceData resources = frame.Get<UniversalResourceData>();
                 TextureHandle source = resources.activeColorTexture;
                 TextureDesc desc = graph.GetTextureDesc(source);
-                desc.name = "Corridor signal";
+                desc.name = label;
                 desc.clearBuffer = false;
                 TextureHandle output = graph.CreateTexture(desc);
                 var blit = new RenderGraphUtils.BlitMaterialParameters(source, output, material, 0);

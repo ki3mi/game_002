@@ -20,7 +20,7 @@ namespace EcoElectry.Editor.Levels
     {
         private const string TimelineFolder = "Assets/EcoElectry/Content/Timeline/Level00";
         private const string SoundFolder = "Assets/EcoElectry/Content/Audio/Level00";
-        private const string VehicleSoundFolder = "Assets/EcoElectry/AudioTracks";
+        private const string VehicleSoundFolder = "Assets/EcoElectry/SoundTracks";
         private const string CallFolder = SoundFolder + "/SoundTracks";
         private const string CinematicsName = "Cinemáticas";
         private const string OpeningViewName = "Seguimiento de la camioneta";

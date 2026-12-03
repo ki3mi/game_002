@@ -6,6 +6,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using UnityEngine.InputSystem;
 
 namespace EcoElectry.Unity.Player
 {
@@ -14,19 +15,36 @@ namespace EcoElectry.Unity.Player
     public sealed class HorrorPrologue : MonoBehaviour
     {
         private static readonly Vector3 Corner = new(0f, 0f, 12.2f);
-        private static readonly Vector3 BoardApproach = new(12.55f, 0f, 12.2f);
+        private static readonly Vector3 ClassroomEntrance = new(8.2f, 0f, 12.2f);
+        private const float CornerRadius = 2.35f;
         private const float RevealTime = .18f;
         private const float DarkenTime = .065f;
         private const float HiddenTime = .07f;
-        private const float CloseUpTime = .44f;
-        private const float BlackoutTime = 2f;
+        private const float CloseUpTime = 1.44f;
+        private const float TelevisionTime = .66f;
+        private const float BlackoutTime = 2.6f;
         private const float AnomalyScale = 1.8f;
         private const float CloseUpDistance = 1.02f;
+        // The hard impact in Prologo_Puertazo.wav peaks 0.33 s into the recording.
+        private const double DoorImpactOffset = .33;
+        private const double OpeningFade = .65;
+        private const float BreathCeiling = .19f;
+        private const float DoorLatchTime = .24f;
+        private const float DoorSignalTime = .42f;
 
         [SerializeField] private Camera view;
         [SerializeField] private GameObject anomalyPrefab;
         [SerializeField] private AudioClip sting;
         [SerializeField] private AudioClip revealCue;
+        [SerializeField] private AudioClip struggle;
+        [SerializeField] private AudioClip doorSlam;
+        [SerializeField] private AudioClip heartbeat;
+        [SerializeField] private AudioClip femaleBreath;
+        [SerializeField] private AudioClip maleBreath;
+        [SerializeField] private AudioClip doorHiss;
+        [SerializeField] private Transform entranceHinge;
+        [SerializeField] private Transform[] drawers = System.Array.Empty<Transform>();
+        [SerializeField] private Transform classroomKey, escapeDoor;
         [SerializeField] private Light exitLight;
         [SerializeField] private Material fluorescentTube;
         [SerializeField] private Material unlitTube;
@@ -36,11 +54,18 @@ namespace EcoElectry.Unity.Player
         private HorrorCorridorExplorer explorer;
         private CorridorSignalGlitch signal;
         private FilmGrain grain;
+        private float baseGrainIntensity, baseGrainResponse;
         private ColorAdjustments grading;
         private float revealExposure;
         private AudioSource ambience;
         private AudioSource impact;
         private AudioSource revealAudio;
+        private AudioSource struggleAudio, doorAudio, heartbeatAudio, breathAudio;
+        private double bodySoundsStart, doorStartsAt, openingFadeAt;
+        private Quaternion closedEntrance;
+        private float ambienceVolume;
+        private float fatigueWeight, fatiguePhase;
+        internal Vector3 FatiguePose { get; private set; }
         private IntroductionWaypoint guide;
         private Image blackout;
         private Vector3 localGaze;
@@ -54,6 +79,12 @@ namespace EcoElectry.Unity.Player
         private float cutLampAt = float.PositiveInfinity;
         private RouteStep route;
         private bool lookedAway;
+        private Vector3[] shutDrawerPositions;
+        private bool[] openDrawers;
+        private bool hasKey;
+        private float doorRejectionAt = float.PositiveInfinity;
+        private float doorSignalEndsAt;
+        private string interactionPrompt;
         private bool reducedMotion;
         private Transform apparition;
         private Quaternion revealCameraRotation;
@@ -63,8 +94,10 @@ namespace EcoElectry.Unity.Player
         private int introductionIndex;
         private AsyncOperation introductionLoad;
 
-        private enum RouteStep { Corner, Board, Turn }
-        private enum ScareShot { Reveal, Darken, Hidden, CloseUp, Blackout, Loading }
+        internal bool IsOpening { get; private set; }
+
+        private enum RouteStep { Corner, Classroom, Search, WrongKey }
+        private enum ScareShot { Reveal, Darken, Hidden, CloseUp, Television, Blackout, Loading }
 
         private void Start()
         {
@@ -98,13 +131,127 @@ namespace EcoElectry.Unity.Player
             {
                 volume.profile.TryGet(out grain);
                 volume.profile.TryGet(out grading);
+                if (grain != null)
+                {
+                    baseGrainIntensity = grain.intensity.value;
+                    baseGrainResponse = grain.response.value;
+                }
             }
             var canvas = MaintenanceUi.CanvasFor(transform, "Guía del prólogo", 20);
             guide = new IntroductionWaypoint(canvas, Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
-            guideStartsAt = Time.unscaledTime + 2f;
             blackout = MaintenanceUi.Tint(MaintenanceUi.Fill(canvas, "Corte a negro"), Color.black);
-            blackout.gameObject.SetActive(false);
+            shutDrawerPositions = drawers.Select(drawer => drawer.localPosition).ToArray();
+            openDrawers = new bool[drawers.Length];
+            BeginOpening();
             PrepareExitLight();
+        }
+
+        private void BeginOpening()
+        {
+            IsOpening = true;
+            SetBlackout(1f);
+            reducedMotion = MaintenanceUi.ReducedMotion;
+            if (ambience != null)
+            {
+                ambienceVolume = ambience.volume;
+                ambience.volume = 0f;
+            }
+
+            double start = AudioSettings.dspTime + .12;
+            bodySoundsStart = start;
+            struggleAudio = PlayOpeningSound("Estruendos del prólogo", view.transform, struggle, .84f, start);
+            doorStartsAt = start + (struggle != null ? (double)struggle.samples / struggle.frequency : 0);
+            doorAudio = PlayOpeningSound("Cierre de la puerta de entrada", entranceHinge != null ? entranceHinge.parent : transform,
+                doorSlam, reducedMotion ? .48f : .88f, doorStartsAt, range: 8f);
+            heartbeatAudio = PlayOpeningSound("Pulso interno", view.transform, heartbeat, .34f, start, loop: true);
+            AudioClip breath = FirstPersonAvatar.Load()?.UsesFemalePrefab == true ? femaleBreath : maleBreath;
+            breathAudio = PlayOpeningSound("Respiración del jugador", view.transform, breath, 0f, start, loop: true);
+            openingFadeAt = doorStartsAt + (doorSlam != null ? DoorImpactOffset + .16 : 0);
+            if (entranceHinge != null) closedEntrance = entranceHinge.localRotation;
+        }
+
+        private static AudioSource PlayOpeningSound(string label, Transform anchor, AudioClip clip, float gain,
+            double start, bool loop = false, float range = 0f)
+        {
+            if (clip == null) return null;
+            var emitter = new GameObject(label);
+            emitter.transform.SetParent(anchor, false);
+            AudioSource source = GameplayAudio.AddSource(emitter, range);
+            source.clip = clip;
+            source.volume = gain;
+            source.loop = loop;
+            if (loop) source.priority = 36;
+            if (range > 0f) source.minDistance = 2f;
+            source.PlayScheduled(start);
+            return source;
+        }
+
+        private void AdvanceOpening()
+        {
+            double now = AudioSettings.dspTime;
+            if (entranceHinge != null)
+            {
+                float close = Mathf.Clamp01((float)((now - doorStartsAt) / DoorImpactOffset));
+                entranceHinge.localRotation = closedEntrance * Quaternion.Euler(0f, -24f * (1f - close * close), 0f);
+            }
+            float fade = Mathf.SmoothStep(0f, 1f, (float)((now - openingFadeAt) / OpeningFade));
+            SetBlackout(1f - fade);
+            if (ambience != null) ambience.volume = ambienceVolume * .56f * fade;
+            if (fade < 1f) return;
+            IsOpening = false;
+            guideStartsAt = Time.unscaledTime + 2f;
+            if (UnityEngine.Application.isFocused) HorrorCorridorExplorer.SetCursorLocked(true);
+        }
+
+        private void UpdateBodySounds()
+        {
+            double now = AudioSettings.dspTime;
+            double seconds = now - bodySoundsStart;
+            float playWeight = Mathf.SmoothStep(0f, 1f, (float)((now - openingFadeAt) / OpeningFade));
+            float fadeIn = Mathf.SmoothStep(0f, 1f, (float)(seconds / 3.5));
+            if (breathAudio != null)
+                breathAudio.volume = Mathf.Lerp(.14f, BreathCeiling, playWeight) * fadeIn;
+            if (heartbeatAudio != null)
+                heartbeatAudio.volume = Mathf.Lerp(.34f, .41f, playWeight);
+
+            if (seconds < .4 || AudioListener.pause) return;
+            if (breathAudio != null && !breathAudio.isPlaying) breathAudio.Play();
+            if (heartbeatAudio != null && !heartbeatAudio.isPlaying) heartbeatAudio.Play();
+        }
+
+        private void UpdateFatigue(float seconds, float moving)
+        {
+            fatigueWeight = Mathf.Lerp(fatigueWeight, moving, 1f - Mathf.Exp(-3.2f * seconds));
+            fatiguePhase += seconds * Mathf.Lerp(2.8f, 4.6f, fatigueWeight);
+            float breathing = Mathf.Sin(fatiguePhase);
+            float sway = Mathf.Sin(fatiguePhase * .57f + Mathf.Sin(fatiguePhase * .19f) * .45f);
+            float movement = MaintenanceUi.ReducedMotion ? .32f : 1f;
+            float visible = Mathf.SmoothStep(0f, 1f, (float)(AudioSettings.dspTime - openingFadeAt - OpeningFade) / 1.1f);
+            FatiguePose = new Vector3(
+                (3.7f + 2.6f * fatigueWeight + breathing * .95f) * Mathf.Lerp(.75f, 1f, movement),
+                sway * (1f + 1f * fatigueWeight) * movement,
+                sway * (1.5f + 2.0f * fatigueWeight) * movement) * visible;
+        }
+
+        private void StopBodySounds()
+        {
+            if (heartbeatAudio != null) heartbeatAudio.Stop();
+            if (breathAudio != null) breathAudio.Stop();
+            FatiguePose = Vector3.zero;
+        }
+
+        private void OnDisable()
+        {
+            StopBodySounds();
+            if (struggleAudio != null) struggleAudio.Stop();
+            if (doorAudio != null) doorAudio.Stop();
+            if (revealAudio != null) revealAudio.Stop();
+            if (impact != null) impact.Stop();
+            ResetDoorSignal();
+            if (blackout != null) SetBlackout(0f);
+            if (IsOpening && ambience != null) ambience.volume = ambienceVolume;
+            if (entranceHinge != null && IsOpening) entranceHinge.localRotation = closedEntrance;
+            IsOpening = false;
         }
 
         private void PrepareExitLight()
@@ -160,7 +307,14 @@ namespace EcoElectry.Unity.Player
 
         private void LateUpdate()
         {
+            interactionPrompt = null;
             if (shot == ScareShot.Loading) return;
+            if (apparition == null) UpdateBodySounds();
+            if (IsOpening)
+            {
+                AdvanceOpening();
+                return;
+            }
             UpdateExitLight(Time.unscaledTime);
             if (apparition != null)
             {
@@ -168,25 +322,33 @@ namespace EcoElectry.Unity.Player
                 return;
             }
 
+            UpdateFatigue(Time.deltaTime, explorer.IsImageMenuOpen || explorer.IsUsingSurvivalMenu ? 0f : explorer.WalkingIntensity);
             if (explorer.IsImageMenuOpen || explorer.IsUsingSurvivalMenu)
             {
                 guide.Hide();
                 return;
             }
 
-            if (route == RouteStep.Corner && Reached(Corner)) route = RouteStep.Board;
-            if (route == RouteStep.Board && Reached(BoardApproach))
+            if (route == RouteStep.Corner && Reached(Corner, CornerRadius)) route = RouteStep.Classroom;
+            if (route == RouteStep.Classroom && transform.position.x > ClassroomEntrance.x + .25f &&
+                Mathf.Abs(transform.position.z - ClassroomEntrance.z) < .95f)
             {
                 guide.Hide();
-                route = RouteStep.Turn;
+                route = RouteStep.Search;
             }
 
-            if (route == RouteStep.Turn)
+            if (route == RouteStep.Search || route == RouteStep.WrongKey)
             {
-                guide.ShowInstruction("Mira detrás de ti");
-                Vector3 towardApparition = apparitionPosition + localGaze - view.transform.position;
-                lookedAway |= Vector3.Dot(view.transform.forward, towardApparition.normalized) < .35f;
-                if (lookedAway && CanSeeApparition()) ShowApparition();
+                UpdateDoorSignal(Time.unscaledTime);
+                guide.ShowInstruction(route == RouteStep.WrongKey ? "Esa no es la llave." :
+                    hasKey ? "Prueba la llave en la puerta de salida" : "Busca la llave para abrir la puerta");
+                UpdateEscapeObjects();
+                if (route == RouteStep.WrongKey)
+                {
+                    Vector3 towardApparition = apparitionPosition + localGaze - view.transform.position;
+                    lookedAway |= Vector3.Dot(view.transform.forward, towardApparition.normalized) < .48f;
+                    if (lookedAway && CanSeeApparition()) ShowApparition();
+                }
                 return;
             }
 
@@ -201,11 +363,122 @@ namespace EcoElectry.Unity.Player
                 if (Time.unscaledTime >= guideStartsAt)
                     guide.ShowMarker(view, Corner + Vector3.up * 1.15f, "Investigar", .48f);
             }
-            else guide.ShowMarker(view, BoardApproach + Vector3.up * 1.15f, "Acércate a la pizarra");
+            else guide.ShowMarker(view, ClassroomEntrance + Vector3.up * 1.15f, "Entra al aula");
         }
 
-        private bool Reached(Vector3 position) =>
-            Vector3.ProjectOnPlane(position - transform.position, Vector3.up).sqrMagnitude <= .85f * .85f;
+        private bool Reached(Vector3 position, float radius) =>
+            Vector3.ProjectOnPlane(position - transform.position, Vector3.up).sqrMagnitude <= radius * radius;
+
+        private void UpdateEscapeObjects()
+        {
+            for (int i = 0; i < drawers.Length; i++)
+            {
+                Vector3 target = shutDrawerPositions[i] + Vector3.back * (openDrawers[i] ? .39f : 0f);
+                drawers[i].localPosition = Vector3.MoveTowards(drawers[i].localPosition, target, Time.deltaTime * 1.45f);
+            }
+            if (!explorer.CanReach || !explorer.TryAimHit(explorer.AimRay, 2.25f, QueryTriggerInteraction.Collide, out RaycastHit hit))
+                return;
+
+            if (!hasKey && classroomKey != null && openDrawers.Length > 0 && openDrawers[0] && hit.transform.IsChildOf(classroomKey))
+                Offer("Recoger llave", hit, CollectKey);
+            else if (escapeDoor != null && hit.transform.IsChildOf(escapeDoor))
+            {
+                if (route == RouteStep.Search && float.IsPositiveInfinity(doorRejectionAt))
+                    Offer(hasKey ? "Probar la llave" : "Comprobar la puerta", hit, TryEscapeDoor);
+            }
+            else
+                for (int index = 0; index < drawers.Length; index++)
+                    if (hit.transform.IsChildOf(drawers[index]))
+                    {
+                        int drawer = index;
+                        if (drawer == 0 && openDrawers[drawer] && !hasKey && classroomKey != null)
+                            Offer("Recoger llave", hit, CollectKey);
+                        else
+                            Offer(openDrawers[drawer] ? "Cerrar cajón" : "Abrir cajón", hit, () => SetDrawer(drawer));
+                        break;
+                    }
+        }
+
+        private void Offer(string action, RaycastHit hit, System.Action interact)
+        {
+            interactionPrompt = "[E]  " + action;
+            explorer.FocusHand(hit.transform, hit.point);
+            if (Keyboard.current?.eKey.wasPressedThisFrame == true)
+                explorer.InteractWithHand(() =>
+                {
+                    if (hit.collider != null && Vector3.Distance(explorer.Eyes.position, hit.collider.ClosestPoint(explorer.Eyes.position)) < 2.55f)
+                        interact();
+                });
+        }
+
+        private void SetDrawer(int index)
+        {
+            openDrawers[index] = !openDrawers[index];
+            if (index == 0 && classroomKey != null && !hasKey) classroomKey.gameObject.SetActive(openDrawers[index]);
+            GameplayAudio.Play(drawers[index], GameplayAudio.Shared?.door, .22f, 4f);
+        }
+
+        private void CollectKey()
+        {
+            if (hasKey || !openDrawers[0]) return;
+            hasKey = true;
+            explorer.ShowHeldItem(classroomKey.gameObject);
+            classroomKey.gameObject.SetActive(false);
+            GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .55f);
+        }
+
+        private void TryEscapeDoor()
+        {
+            if (route != RouteStep.Search || !float.IsPositiveInfinity(doorRejectionAt)) return;
+            AudioClip latch = GameplayAudio.Shared?.door;
+            GameplayAudio.Play(escapeDoor, latch, .32f, 5f);
+            if (hasKey) doorRejectionAt = Time.unscaledTime + (latch != null ? latch.length : DoorLatchTime);
+        }
+
+        private void UpdateDoorSignal(float now)
+        {
+            if (now >= doorRejectionAt)
+            {
+                doorRejectionAt = float.PositiveInfinity;
+                route = RouteStep.WrongKey;
+                lookedAway = true;
+                doorSignalEndsAt = now + DoorSignalTime;
+                GameplayAudio.Play(escapeDoor, doorHiss, .12f, 5f);
+            }
+
+            if (doorSignalEndsAt <= 0f) return;
+            if (now >= doorSignalEndsAt)
+            {
+                ResetDoorSignal();
+                return;
+            }
+
+            float strength = Mathf.SmoothStep(0f, 1f, (doorSignalEndsAt - now) / DoorSignalTime);
+            ApplyScareSignal(strength * .86f, strength * .9f);
+            if (!reducedMotion && grain != null)
+                grain.intensity.Override(Mathf.Lerp(baseGrainIntensity, 1f, strength));
+        }
+
+        private void ResetDoorSignal()
+        {
+            doorSignalEndsAt = 0f;
+            if (signal != null)
+            {
+                signal.ScareInterference = 0f;
+                signal.DarkSpecks = 0f;
+                signal.TelevisionSnow = 0f;
+            }
+            if (grain != null)
+            {
+                grain.intensity.Override(baseGrainIntensity);
+                grain.response.Override(baseGrainResponse);
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (interactionPrompt != null && apparition == null) MaintenanceUi.DrawAction(interactionPrompt);
+        }
 
         private bool CanSeeApparition()
         {
@@ -219,6 +492,8 @@ namespace EcoElectry.Unity.Player
 
         private void ShowApparition()
         {
+            ResetDoorSignal();
+            StopBodySounds();
             Vector3 towardCamera = Vector3.ProjectOnPlane(view.transform.position - apparitionPosition, Vector3.up);
             apparition = Instantiate(anomalyPrefab, apparitionPosition, Quaternion.LookRotation(towardCamera)).transform;
             apparition.localScale *= AnomalyScale;
@@ -230,11 +505,11 @@ namespace EcoElectry.Unity.Player
             explorer.PresentBeam(false);
             LightApparition();
             if (ambience != null) ambience.volume *= .24f;
-            ApplyScareSignal(.84f, .74f);
+            ApplyScareSignal(1f, 1f);
             if (revealAudio != null)
             {
                 revealAudio.time = Mathf.Min(.48f, revealAudio.clip.length * .25f);
-                revealAudio.volume = reducedMotion ? .28f : .66f;
+                revealAudio.volume = reducedMotion ? .13f : .28f;
                 revealAudio.Play();
             }
             if (grading != null) revealExposure = grading.postExposure.value;
@@ -286,9 +561,9 @@ namespace EcoElectry.Unity.Player
                 case ScareShot.Hidden when elapsed >= HiddenTime:
                     if (revealAudio != null) revealAudio.Stop();
                     if (!reducedMotion) BringApparitionClose();
-                    apparitionLight.intensity = 11f;
-                    if (grading != null) grading.postExposure.Override(revealExposure - .38f);
-                    ApplyScareSignal(1f);
+                    apparitionLight.intensity = 3.7f;
+                    if (grading != null) grading.postExposure.Override(revealExposure - .72f);
+                    ApplyScareSignal(1f, .92f);
                     if (impact != null)
                     {
                         impact.volume = reducedMotion ? .43f : 1f;
@@ -299,17 +574,23 @@ namespace EcoElectry.Unity.Player
                     break;
                 case ScareShot.CloseUp:
                     float settling = Mathf.Clamp01(elapsed / CloseUpTime);
-                    ApplyScareSignal(Mathf.Lerp(1f, .84f, settling));
+                    ApplyScareSignal(Mathf.Lerp(1f, .91f, settling), Mathf.Lerp(1f, .84f, settling));
                     if (elapsed >= CloseUpTime)
                     {
-                        SetBlackout(1f);
                         if (ambience != null) ambience.Stop();
                         introductionLoad = SceneManager.LoadSceneAsync(introductionIndex, LoadSceneMode.Single);
                         introductionLoad.allowSceneActivation = false;
-                        BeginShot(ScareShot.Blackout);
+                        if (signal != null) signal.TelevisionSnow = reducedMotion ? .5f : 1f;
+                        else SetBlackout(1f);
+                        BeginShot(ScareShot.Television);
                     }
                     break;
-                case ScareShot.Blackout when elapsed >= BlackoutTime:
+                case ScareShot.Television when elapsed >= TelevisionTime:
+                    SetBlackout(1f);
+                    if (signal != null) signal.TelevisionSnow = 0f;
+                    BeginShot(ScareShot.Blackout);
+                    break;
+                case ScareShot.Blackout when elapsed >= BlackoutTime && introductionLoad.progress >= .9f:
                     BeginShot(ScareShot.Loading);
                     introductionLoad.allowSceneActivation = true;
                     break;
@@ -323,7 +604,11 @@ namespace EcoElectry.Unity.Player
                 signal.ScareInterference = reducedMotion ? .14f : interference;
                 signal.DarkSpecks = reducedMotion ? 0f : darkSpecks;
             }
-            if (!reducedMotion && grain != null) grain.intensity.Override(1f);
+            if (!reducedMotion && grain != null)
+            {
+                grain.intensity.Override(1f);
+                grain.response.Override(.22f);
+            }
         }
 
         private void BringApparitionClose()
@@ -349,8 +634,7 @@ namespace EcoElectry.Unity.Player
 
         private void OnDrawGizmosSelected()
         {
-            Gizmos.DrawWireSphere(Corner, .85f);
-            Gizmos.DrawWireSphere(BoardApproach, .85f);
+            Gizmos.DrawWireSphere(Corner, CornerRadius);
             Gizmos.DrawWireSphere(apparitionPosition + Vector3.up, .45f);
         }
 

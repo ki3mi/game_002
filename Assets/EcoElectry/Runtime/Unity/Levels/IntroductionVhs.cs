@@ -34,8 +34,11 @@ namespace EcoElectry.Unity.Levels
         private Pose start;
         private float elapsed;
         private string prompt;
-        private bool pausedForMenu, playbackFailed;
+        private bool pausedForMenu, pausedByViewer, playbackFailed;
         internal bool Finished { get; private set; }
+        internal bool Screening => state == State.Playing && !Finished;
+        internal VideoPlayer Player => video;
+        internal bool PausedByViewer => pausedByViewer;
 
         internal bool TryGetTutorialTarget(out Vector3 position, out string target, out string step)
         {
@@ -63,9 +66,9 @@ namespace EcoElectry.Unity.Levels
             }
         }
 
-        internal static IntroductionVhs Create(Transform work)
+        internal static IntroductionVhs Create(Transform work, VideoClip clip)
         {
-            if (work == null) return null;
+            if (work == null || clip == null) return null;
             Transform cassette = work.Find("Cinta VHS del encargo");
             Transform deck = work.Find("Videocasetera VHS");
             Renderer screen = work.Find("Televisor CRT/Vidrio oscuro")?.GetComponent<Renderer>();
@@ -76,11 +79,11 @@ namespace EcoElectry.Unity.Levels
             Renderer tray = deck?.Find("Bandeja de cinta")?.GetComponent<Renderer>();
             if (casing == null || label == null || title == null || chassis == null || tray == null || screen == null)
                 return null;
-            return new IntroductionVhs(cassette, deck, casing, label, title, chassis, tray, screen);
+            return new IntroductionVhs(cassette, deck, casing, label, title, chassis, tray, screen, clip);
         }
 
         private IntroductionVhs(Transform cassette, Transform deck, Transform shell, Transform label,
-            Transform title, Renderer chassis, Renderer tray, Renderer screen)
+            Transform title, Renderer chassis, Renderer tray, Renderer screen, VideoClip clip)
         {
             this.cassette = cassette;
             this.deck = deck;
@@ -95,13 +98,6 @@ namespace EcoElectry.Unity.Levels
             pickupTarget.center = shell.localPosition;
             pickupTarget.size = shell.localScale + new Vector3(0.025f, 0.018f, 0.025f);
             benchGrip = CreateGrip(cassette, shell.localPosition);
-
-            VideoClip clip = Resources.Load<VideoClip>("Level00/Encargo01");
-            if (clip == null)
-            {
-                Debug.LogError("Falta el video Encargo01 de la sala de mantenimiento.", screen);
-                return;
-            }
 
             videoTexture = new RenderTexture(650, 440, 0, RenderTextureFormat.ARGB32) { name = "Imagen del CRT" };
             videoTexture.Create();
@@ -119,18 +115,10 @@ namespace EcoElectry.Unity.Levels
             picture.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             picture.receiveShadows = false;
             picture.enabled = false;
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            Shader shader = Resources.Load<Shader>("Level00/WorkshopCRT") ?? Shader.Find("Universal Render Pipeline/Unlit");
             pictureMaterial = new Material(shader);
             pictureMaterial.mainTexture = videoTexture;
             picture.sharedMaterial = pictureMaterial;
-
-            var audio = screen.transform.parent.gameObject.AddComponent<AudioSource>();
-            audio.playOnAwake = false;
-            audio.spatialBlend = 1f;
-            audio.dopplerLevel = 0f;
-            audio.rolloffMode = AudioRolloffMode.Linear;
-            audio.minDistance = 1.2f;
-            audio.maxDistance = 8f;
 
             video = display.AddComponent<VideoPlayer>();
             video.playOnAwake = false;
@@ -139,13 +127,7 @@ namespace EcoElectry.Unity.Levels
             video.targetTexture = videoTexture;
             video.aspectRatio = VideoAspectRatio.FitInside;
             video.waitForFirstFrame = true;
-            video.audioOutputMode = VideoAudioOutputMode.AudioSource;
-            video.controlledAudioTrackCount = (ushort)Mathf.Min(1, clip.audioTrackCount);
-            if (video.controlledAudioTrackCount > 0)
-            {
-                video.EnableAudioTrack(0, true);
-                video.SetTargetAudioSource(0, audio);
-            }
+            video.audioOutputMode = VideoAudioOutputMode.None;
             video.prepareCompleted += OnVideoPrepared;
             video.errorReceived += OnVideoError;
             video.loopPointReached += OnVideoEnded;
@@ -155,6 +137,11 @@ namespace EcoElectry.Unity.Levels
         {
             if (view == null) return;
             Transform eyes = explorer != null ? explorer.Eyes : view.transform;
+            if (Screening)
+            {
+                UpdatePlaybackControl(eyes,canInteract,explorer);
+                return;
+            }
             Transform hand = explorer?.PropGrip;
             if (state == State.Reaching)
             {
@@ -273,6 +260,22 @@ namespace EcoElectry.Unity.Levels
 
         internal void HidePrompt() => prompt = null;
 
+        private void UpdatePlaybackControl(Transform eyes,bool canInteract,Player.HorrorCorridorExplorer explorer)
+        {
+            HidePrompt();
+            if (!canInteract || video == null || !video.isPrepared || pausedForMenu || explorer?.CanReach == false ||
+                !TryAimHit(eyes,explorer,out RaycastHit hit) ||
+                !(hit.transform.IsChildOf(deck) || hit.transform.IsChildOf(screen.transform.parent))) return;
+            prompt = pausedByViewer ? "E  Reanudar VHS" : "E  Pausar VHS";
+            if (Keyboard.current?.eKey.wasPressedThisFrame != true) return;
+            pausedByViewer = !pausedByViewer;
+            if (pausedByViewer)
+            {
+                video.Pause();
+            }
+            else OnVideoPrepared(video);
+        }
+
         internal void Dispose()
         {
             if (video != null)
@@ -387,9 +390,8 @@ namespace EcoElectry.Unity.Levels
 
         private void OnVideoPrepared(VideoPlayer player)
         {
-            if (state != State.Playing || pausedForMenu || Finished) return;
+            if (state != State.Playing || pausedForMenu || pausedByViewer || Finished) return;
             picture.enabled = true;
-            player.Play();
         }
 
         private void OnVideoError(VideoPlayer player, string message)
@@ -399,7 +401,14 @@ namespace EcoElectry.Unity.Levels
             Debug.LogError("No se pudo reproducir el video del VHS: " + message, screen);
         }
 
-        private void OnVideoEnded(VideoPlayer player) => Finished = true;
+        private void OnVideoEnded(VideoPlayer player) => player.Pause();
+
+        internal void FinishGuided()
+        {
+            Finished = true;
+            video.Pause();
+            HidePrompt();
+        }
 
         internal void SetMenuPaused(bool paused)
         {
@@ -415,7 +424,7 @@ namespace EcoElectry.Unity.Levels
         internal void JumpToTutorial(bool afterVideo)
         {
             HidePrompt();
-            playbackFailed = pausedForMenu = false;
+            playbackFailed = pausedForMenu = pausedByViewer = false;
             if (video != null) video.Stop();
             if (picture != null) picture.enabled = false;
             if (tape != null)

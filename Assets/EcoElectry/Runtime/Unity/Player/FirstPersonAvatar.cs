@@ -17,6 +17,7 @@ namespace EcoElectry.Unity.Player
         private static BodyVariant? selectedBody;
 
         internal GameObject Prefab => GetPrefab(selectedBody ?? defaultBody);
+        internal bool UsesFemalePrefab => femalePrefab != null && Prefab == femalePrefab;
         internal GameObject GetPrefab(BodyVariant variant) => variant == BodyVariant.Female && femalePrefab != null
             ? femalePrefab
             : playerPrefab;

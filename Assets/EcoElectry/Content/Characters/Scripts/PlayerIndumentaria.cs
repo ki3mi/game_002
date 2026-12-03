@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Personajes
 {
     [DisallowMultipleComponent]
-    public sealed class PlayerIndumentaria : MonoBehaviour
+    public sealed class PlayerIndumentaria : MonoBehaviour, EcoElectry.Unity.Levels.IWorkshopProtection
     {
         [SerializeField] private SkinnedMeshRenderer[] guantes;
         [SerializeField] private SkinnedMeshRenderer[] botas;
@@ -25,6 +25,29 @@ namespace Personajes
         public bool CascoPuesto { get; private set; }
         public bool PoniendoGuantes => puttingOn;
         public event Action AlCambiarEquipo;
+
+        public void Equip(EcoElectry.Unity.Levels.WorkshopProtection item)
+        {
+            switch (item)
+            {
+                case EcoElectry.Unity.Levels.WorkshopProtection.Gloves: SetGuantes(true); break;
+                case EcoElectry.Unity.Levels.WorkshopProtection.Helmet: SetCasco(true); break;
+                case EcoElectry.Unity.Levels.WorkshopProtection.Boots: SetBotas(true); break;
+            }
+        }
+
+        public void EquipGlove(bool right) => SetGloveFit(right, true, 0f, 0f);
+
+        public void SetGloveFit(bool right, bool visible, float slide, float cuff)
+        {
+            int i = right ? 1 : 0;
+            if (guantes == null || guantes.Length <= i || guantes[i] == null) return;
+            guantes[i].enabled = visible;
+            if (manosBase != null && manosBase.Length > i && manosBase[i] != null)
+                manosBase[i].enabled = !visible;
+            Peso(guantes[i],"Deslizar",Mathf.Clamp01(slide) * 100f);
+            Peso(guantes[i],"PunoAbierto",Mathf.Clamp01(cuff) * 100f);
+        }
 
         public void Configurar(SkinnedMeshRenderer[] guantesPorLado,
             SkinnedMeshRenderer[] botasSeguridad, SkinnedMeshRenderer[] cascoSeguridad,

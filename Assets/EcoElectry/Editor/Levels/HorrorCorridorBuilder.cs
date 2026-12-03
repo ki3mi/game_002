@@ -12,12 +12,13 @@ namespace EcoElectry.Editor.Levels
     {
         private const string ScenePath = "Assets/EcoElectry/Content/Scenes/HorrorCorridorPrototype.unity";
         private const string InputPath = "Assets/ResourcePack/InputSystem_Actions.inputactions";
-        private const string MusicPath = "Assets/EcoElectry/AudioTracks/music_corridor.mp3";
+        private const string MusicPath = "Assets/EcoElectry/SoundTracks/music_corridor.mp3";
         private const string IntroductionPath = "Assets/EcoElectry/Content/Scenes/Level00-Introduction.unity";
         private const string AnomalyPath = "Assets/EcoElectry/Content/Prefabs/Anomalias/Anomalia01_Filamentos.prefab";
-        private const string StingPath = "Assets/EcoElectry/Content/Audio/HorrorPrologueSting.wav";
-        private const string BreakPath = "Assets/EcoElectry/Content/Audio/CorridorFluorescentBreak.wav";
+        private const string StingPath = OpeningAudio + "HorrorPrologueSting.wav";
+        private const string BreakPath = OpeningAudio + "CorridorFluorescentBreak.wav";
         private const string MaterialFolder = "Assets/EcoElectry/Content/Models/HorrorCorridor/";
+        private const string OpeningAudio = "Assets/EcoElectry/SoundTracks/HorrorPrologue/";
 
         [MenuItem("Tools/EcoElectry/Prototipos/Abrir pasillos de noche")]
         public static void OpenOrCreate()
@@ -53,10 +54,32 @@ namespace EcoElectry.Editor.Levels
             prologue.FindProperty("anomalyPrefab").objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameObject>(AnomalyPath);
             prologue.FindProperty("sting").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(StingPath);
             prologue.FindProperty("revealCue").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(
-                "Assets/EcoElectry/Content/Audio/HorrorPrologueReveal.wav");
+                OpeningAudio + "HorrorPrologueReveal.wav");
             prologue.FindProperty("introductionScene").stringValue = IntroductionPath;
             prologue.ApplyModifiedPropertiesWithoutUndo();
             InstallExitFluorescent(controller, housing);
+            ConfigureOpening(controller, housing.parent.parent);
+            HorrorCorridorEnvironment.InstallEscape(housing.parent.parent, controller);
+        }
+
+        internal static void ConfigureOpening(HorrorPrologue controller, Transform building)
+        {
+            var data = new SerializedObject(controller);
+            data.FindProperty("entranceHinge").objectReferenceValue = HorrorCorridorEnvironment.InstallEntrance(building);
+            Assign("struggle", "Prologo_Estruendos");
+            Assign("doorSlam", "Prologo_Puertazo");
+            Assign("heartbeat", "Prologo_Pulso_Resonante");
+            Assign("femaleBreath", "Prologo_Respiracion_Mujer");
+            Assign("maleBreath", "Prologo_Respiracion_Varon");
+            Assign("doorHiss", "Prologo_Siseo_Cerradura");
+            data.ApplyModifiedPropertiesWithoutUndo();
+
+            void Assign(string field, string clip)
+            {
+                string path = OpeningAudio + clip + ".wav";
+                data.FindProperty(field).objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(path)
+                    ?? throw new InvalidOperationException("Falta audio del prólogo en " + path);
+            }
         }
 
         internal static void InstallExitFluorescent(HorrorPrologue controller, Transform template)

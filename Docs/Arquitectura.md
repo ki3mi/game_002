@@ -52,6 +52,8 @@ Usar un `.asmdef` para cada capa y ensamblados separados para las pruebas. `Doma
 
 ## Escenas, datos y ciclo de vida
 
+El [inventario del taller M-01](Inventario-del-taller.md) documenta el estado local de Level00 y su relación con la sesión de baterías. La [guía de integración de niveles](Integracion-de-niveles.md) registra qué sistemas se reutilizan, las referencias de escena y las comprobaciones de entrada y salida.
+
 - La ruta prevista empieza con una escena exterior que reúne conducción, estacionamiento, fachada y entrada. Cada sección interior tiene su propia escena y un punto de composición local, como `LevelRoot`. Ya dentro del colegio, las puertas de acceso resuelven la sección de destino. Al cargar una sección, se inicializa la sesión de esa jornada. Al salir, se liberan la sesión y sus suscripciones. El progreso entre días pertenece a la partida.
 - Las escenas contienen la disposición del escenario y las referencias locales. Los prefabs se componen con referencias a sus hijos y configuración reutilizable. Las reglas compartidas viven en los sistemas, sin búsquedas globales de objetos para resolverlas.
 - Las definiciones editables de secciones, mensajes, piezas, objetivos y apariciones se guardan como `ScriptableObject`. Al iniciar una escena se convierten en datos que leen las reglas de C#. El reloj, el miedo, las piezas recuperadas y las conexiones confirmadas pertenecen a la sesión.
@@ -74,8 +76,8 @@ El responsable de desarrollo integra el modelo en el prefab, configura sus conex
 ## Migración del proyecto actual
 
 1. Usar [HorrorCorridorPrototype.unity](../Assets/EcoElectry/Content/Scenes/HorrorCorridorPrototype.unity) como referencia jugable de marcha, cámara, linterna y posprocesado. Sus parpadeos ambientales ofrecen una referencia visual. En la nueva mecánica, el desenlace de una anomalía y su efecto en el miedo los determina la sesión. [Integración de la cámara](Integracion-Camara-Pasillos.md)
-2. La escena `Startup.unity` carga `Level00-Introduction.unity`. La primera sección interior se montará en `Level01.unity` y se conectará desde el prólogo al validar la entrada. [Plan del mapa del nivel 1](Nivel%201/Nivel_1_Etapa_1.md)
-3. Evaluar `ModularBoard`, `BoardSlot` y los componentes de tablero existentes para reutilizar los elementos de interacción que sirvan para reparar. Las reglas de las jornadas se integran a través de los ensamblados vigentes. Mientras exista código en `Assembly-CSharp`, mantener la dirección de referencias descrita en la documentación de Unity. [Referencias desde ensamblados personalizados en Unity](https://docs.unity3d.com/es/current/Manual/ScriptCompilationAssemblyDefinitionFiles.html)
+2. **Iniciar turno** en `Startup.unity` abre `HorrorCorridorPrototype.unity`, que da paso a `Level00-Introduction.unity`. La introducción tiene `Level01.unity` configurada como destino escolar. [Guía de integración de niveles](Integracion-de-niveles.md)
+3. El taller de Level00 reutiliza `ModularBoard` y `BoardSlot` mediante el contrato `WorkshopBoardStation`. Las reglas de las jornadas se integran a través de los ensamblados vigentes. Mientras exista código en `Assembly-CSharp`, mantener la dirección de referencias descrita en la documentación de Unity. [Referencias desde ensamblados personalizados en Unity](https://docs.unity3d.com/es/current/Manual/ScriptCompilationAssemblyDefinitionFiles.html)
 4. Mover scripts, escenas y prefabs en cambios pequeños desde Unity para conservar sus `.meta`. Separar reubicaciones de cambios de nombre, espacio de nombres o formato serializado. Después de cada cambio, reabrir las escenas afectadas y comprobar componentes, referencias y comportamiento antes de retirar la versión anterior.
 
 ## Comprobaciones por entrega

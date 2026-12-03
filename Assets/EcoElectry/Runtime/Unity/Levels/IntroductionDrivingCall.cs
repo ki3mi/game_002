@@ -91,16 +91,22 @@ namespace EcoElectry.Unity.Levels
             return true;
         }
 
-        internal void ShowGuardLine(string line)
+        internal void ShowGuardLine(string line) => ShowSceneLine("Vigilante Mauricio", line);
+
+        internal void ShowSceneLine(string speaker, string line)
         {
-            contact.text = "Vigilante Mauricio";
+            contact.text = speaker;
             caption.text = line;
             caption.gameObject.SetActive(true);
             answer.gameObject.SetActive(false);
             RevealPanel();
         }
 
-        internal void HideGuardLine() => panel.gameObject.SetActive(false);
+        internal void HideGuardLine() { if (panel != null) panel.gameObject.SetActive(false); }
+        internal void HideSceneLine(string speaker)
+        {
+            if (contact != null && contact.text == speaker) HideGuardLine();
+        }
 
         internal IntroductionDrivingCall(Transform parent, AudioClip[] clips)
         {
@@ -171,6 +177,7 @@ namespace EcoElectry.Unity.Levels
 
         internal void ShowGuide(bool visible)
         {
+            if (guide == null) return;
             if (visible)
             {
                 guideOpenedAt = Time.unscaledTime;

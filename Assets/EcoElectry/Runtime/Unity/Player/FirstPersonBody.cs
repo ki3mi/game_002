@@ -76,12 +76,18 @@ namespace EcoElectry.Unity.Player
         private readonly List<(SkinnedMeshRenderer Skin, Mesh Full, Mesh Cropped, Material[] Original, Material[] Near)> bodyMeshes = new();
         private readonly Dictionary<Material, Material> ditherMaterials = new();
         private readonly List<(SkinnedMeshRenderer Skin, bool WasHidden)> headRenderers = new();
+        private GameObject workshopCamera;
+        private float dressingWeight, dressingCrouch;
+        private Vector3? dressingLeft, dressingRight;
+        private Levels.WorkshopHandPose? dressingLeftDetail, dressingRightDetail;
+        private bool handsBusyDressing;
         private readonly MaterialPropertyBlock firstPersonProperties = new();
         private Mesh liningMesh;
         private Material liningMaterial;
         private readonly List<MeshRenderer> bodyLinings = new();
         private Quaternion stanceRotation = Quaternion.identity;
         private GameObject lamp, carried;
+        private GameObject workshopTool;
         internal Transform LampEmitter { get; private set; }
         internal Vector3 LampAimPoint { private get; set; }
         private Vector3 lampAimDirection;
@@ -214,8 +220,11 @@ namespace EcoElectry.Unity.Player
             hardLanding = landingBrace = 0f;
             airborne = ledgeAirborne = false;
             onContact = null;
-            if (carried != null) UnityEngine.Object.Destroy(carried);
-            carried = null;
+            if (carried != null && workshopTool == null)
+            {
+                UnityEngine.Object.Destroy(carried);
+                carried = null;
+            }
         }
 
         internal static float HeavyLandingWeight(float impact) =>
@@ -303,6 +312,58 @@ namespace EcoElectry.Unity.Player
             foreach (var entry in headRenderers)
                 entry.Skin.forceRenderingOff = !active || entry.WasHidden;
             foreach (MeshRenderer lining in bodyLinings) lining.enabled = !active;
+            if (workshopCamera != null) workshopCamera.SetActive(active);
+        }
+
+        internal void MountWorkshopDevice(GameObject source, bool helmet)
+        {
+            Transform bone = helmet ? head : hips;
+            if (source == null || bone == null) return;
+            GameObject device = UnityEngine.Object.Instantiate(source, bone);
+            device.transform.SetPositionAndRotation(bone.position + player.right * (helmet ? .105f : .19f) +
+                player.up * (helmet ? .125f : -.075f) + player.forward * (helmet ? .105f : .025f),
+                player.rotation * Quaternion.Euler(helmet ? 0 : 80, 180, 0));
+            foreach (Collider collider in device.GetComponentsInChildren<Collider>()) collider.enabled = false;
+            device.SetActive(!helmet || thirdPerson);
+            if (helmet) workshopCamera = device;
+        }
+
+        internal void SetWorkshopPose(float weight,float crouch,Vector3? left,Vector3? right,
+            Levels.WorkshopHandPose? leftDetail, Levels.WorkshopHandPose? rightDetail)
+        {
+            dressingWeight = weight;
+            dressingCrouch = crouch;
+            dressingLeft = left;
+            dressingRight = right;
+            dressingLeftDetail = leftDetail;
+            dressingRightDetail = rightDetail;
+            bool usingBothHands = left.HasValue && right.HasValue;
+            if (handsBusyDressing == usingBothHands) return;
+            handsBusyDressing = usingBothHands;
+            if (lamp != null) lamp.SetActive(!usingBothHands);
+            if (carried != null) carried.SetActive(!usingBothHands);
+        }
+
+        internal Levels.IWorkshopProtection WorkshopProtection()
+        {
+            foreach (MonoBehaviour component in model.GetComponentsInChildren<MonoBehaviour>(true))
+                if (component is Levels.IWorkshopProtection protection) return protection;
+            return null;
+        }
+
+        internal Vector3 WorkshopCuffCenter(bool right, float offset)
+        {
+            Hand hand = right ? rightHand : leftHand;
+            Vector3 wrist = hand.limb.Tip.position;
+            Transform middle = hand.fingers[6];
+            return middle != null ? wrist + (middle.position - wrist).normalized * offset : wrist;
+        }
+
+        internal Vector3 WorkshopPinchCenter(bool right)
+        {
+            Hand hand = right ? rightHand : leftHand;
+            Transform thumb = hand.fingers[2], index = hand.fingers[5];
+            return thumb != null && index != null ? (thumb.position + index.position) * .5f : hand.limb.Tip.position;
         }
 
         internal void Focus(Transform anchor, Vector3 point)
@@ -339,12 +400,14 @@ namespace EcoElectry.Unity.Player
             carryFrame = Time.frameCount;
         }
 
-        internal void HoldItem(GameObject source, bool flashlight)
+        internal void HoldItem(GameObject source, bool flashlight, bool persistent = false)
         {
+            if (!flashlight && persistent) workshopTool = source;
             Transform socket = flashlight ? flashlightSocket : carrySocket;
             GameObject old = flashlight ? lamp : carried;
-            if (old != null) UnityEngine.Object.Destroy(old);
+            if (old != null) { old.SetActive(false); UnityEngine.Object.Destroy(old); }
             GameObject visual = CopyVisual(source, socket, flashlight);
+            if (visual != null && handsBusyDressing) visual.SetActive(false);
             if (flashlight)
             {
                 lamp = visual;
@@ -374,7 +437,7 @@ namespace EcoElectry.Unity.Player
             else
             {
                 carried = visual;
-                carriedUntil = Time.time + .65f;
+                carriedUntil = persistent ? float.PositiveInfinity : Time.time + .65f;
             }
         }
 
@@ -419,8 +482,7 @@ namespace EcoElectry.Unity.Player
 
             if (carried != null && Time.time >= carriedUntil)
             {
-                UnityEngine.Object.Destroy(carried);
-                carried = null;
+                HoldItem(workshopTool, flashlight: false, persistent: true);
             }
 
             bool committed = Time.time < gestureUntil;
@@ -431,7 +493,8 @@ namespace EcoElectry.Unity.Player
             float low = Mathf.Clamp01((position.y + .94f - target.y) / .9f);
             float propLean = prop ? Mathf.InverseLerp(.12f, .49f, position.y + propShoulderHeight - target.y) : 0f;
             bend = Blend(bend, prop ? propLean : aiming ? low : 0f, 9f, dt);
-            propHoldWeight = Blend(propHoldWeight, carryFrame == Time.frameCount || practiceGrip != HandGripKind.None ? 1f : 0f, 13f, dt);
+            propHoldWeight = Blend(propHoldWeight, carryFrame == Time.frameCount || practiceGrip != HandGripKind.None ||
+                workshopTool != null && carried != null ? 1f : 0f, 13f, dt);
             thirdPersonCarry = Blend(thirdPersonCarry, thirdPerson ? 1f : 0f, 11f, dt);
 
             float speed = velocity.magnitude;
@@ -582,7 +645,7 @@ namespace EcoElectry.Unity.Player
             if (sideStep)
                 weightShift -= player.forward * Vector3.Dot(weightShift, player.forward) * .85f;
             balanceOffset = Vector3.Lerp(balanceOffset, weightShift * (1f - airWeight), 1f - Mathf.Exp(-9f * dt));
-            hips.localPosition = hipsRest + hips.parent.InverseTransformVector(balanceOffset);
+            hips.localPosition = hipsRest + hips.parent.InverseTransformVector(balanceOffset-player.up*(.30f*dressingCrouch));
             hips.localRotation = Quaternion.AngleAxis(landingBrace * 22f,
                 hips.parent.InverseTransformDirection(StanceRight)) *
                 Quaternion.AngleAxis(Mathf.DeltaAngle(facing, bodyYaw) - armPhase * gait * (2.3f + run * 3.2f),
@@ -1556,6 +1619,7 @@ namespace EcoElectry.Unity.Player
                 if (practiceGrip != HandGripKind.None) rightGrip = practiceGrip;
                 else if (followingProp) rightGrip = propContactGrip;
                 else if (carryFrame == Time.frameCount) rightGrip = HandGripKind.Cassette;
+                else if (workshopTool != null && carried != null) rightGrip = HandGripKind.Multimeter;
                 if (propHoldWeight > .001f)
                 {
                     Vector3 carryForward = Vector3.RotateTowards(player.forward, camera.forward,
@@ -1594,7 +1658,7 @@ namespace EcoElectry.Unity.Player
                     hasHandTarget = true;
                 }
                 else if (reachWeight < .02f) hasHandTarget = false;
-                float weight = holding && !followingProp ? 0f : reachWeight;
+                float weight = holding && !followingProp ? (workshopTool == null ? 0f : reachWeight * .64f) : reachWeight;
                 if (hasHandTarget)
                 {
                     goal = Vector3.Lerp(goal, handTarget, weight);
@@ -1630,15 +1694,31 @@ namespace EcoElectry.Unity.Player
                 backOfHand = Vector3.Slerp(backOfHand, surfaceNormal, brace);
                 curl = Mathf.Lerp(curl, .12f, brace);
             }
+            Vector3? dressed = right ? dressingRight : dressingLeft;
+            Levels.WorkshopHandPose? dressingDetail = right ? dressingRightDetail : dressingLeftDetail;
+            if (dressed.HasValue && dressingWeight > 0f)
+            {
+                goal = Vector3.Lerp(goal,dressed.Value,dressingWeight);
+                palmDirection = Vector3.Slerp(palmDirection,dressingDetail?.Fingers ?? (goal-shoulder.position).normalized,dressingWeight);
+                backOfHand = Vector3.Slerp(backOfHand,dressingDetail?.Back ?? outward,dressingWeight);
+                elbow = Vector3.Slerp(elbow,raisedElbow,dressingWeight);
+                curl = Mathf.Lerp(curl,dressingDetail?.Curl ?? .64f,dressingWeight);
+                room = Mathf.Max(room,dressingWeight);
+            }
             KeepArmOutside(hand, side, torsoFrame, palmDirection, elbowBlend, room, ref goal, ref elbow);
-            if (holdingLamp && LampEmitter != null)
+            if (holdingLamp && LampEmitter != null && !dressingDetail.HasValue)
                 AimHeldLamp(hand, ref goal, ref elbow, backOfHand, ref palmDirection, lookDown, dt);
-            if (hasPropGrip && !followingProp)
+            if (hasPropGrip && !followingProp && !dressingDetail.HasValue)
             {
                 hand.limb.Predict(goal, elbow, out Vector3 joint, out Vector3 wrist);
                 palmDirection = Vector3.RotateTowards((wrist - joint).normalized, palmDirection, 45f * Mathf.Deg2Rad, 0f);
             }
             hand.limb.Solve(goal, elbow, HandFrame(palmDirection, backOfHand));
+            if (dressingDetail is Levels.WorkshopHandPose handDetail && dressingWeight > .001f)
+            {
+                PoseFingers(hand, curl, HandGripKind.GloveCuff, handDetail.Pinch * dressingWeight, null);
+                return;
+            }
             if (right)
             {
                 rightGripWeight = Blend(rightGripWeight, hasPropGrip ? Mathf.Max(propHoldWeight, followingProp ? reachWeight : 0f) : 0f, 19f, dt);

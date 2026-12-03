@@ -15,8 +15,8 @@ namespace EcoElectry.Unity.Levels
 
             GameObject flashlight = DisplayModel("Linterna del tutorial", models.HeldFlashlight, bench,
                 new Vector3(-1.03f, 1.115f, 2.57f), 0.33f, 18f);
-            ImproveLighting(room);
             PrepareStock(room, models, previewMaterial);
+            ConnectVideoBench(room, bench);
             var interfaceOwner = player.gameObject.AddComponent<SurvivalScene>();
             interfaceOwner.ConfigureTutorial(settings, view, previewMaterial, models, flashlight);
             return interfaceOwner;
@@ -43,23 +43,71 @@ namespace EcoElectry.Unity.Levels
             stock.transform.SetParent(rack, false);
             stock.transform.localPosition = new Vector3(0.52f, 0.858f, -0.12f);
             Material body = rack.Find("Caja de REPUESTOS")?.GetComponent<Renderer>()?.sharedMaterial;
-            Material metal = rack.Find("Bandeja")?.GetComponent<Renderer>()?.sharedMaterial;
             StockPart(stock.transform, "Caja", PrimitiveType.Cube, new Vector3(0f, 0.055f, 0f),
                 new Vector3(0.52f, 0.11f, 0.29f), body);
-            for (int i = 0; i < 3; i++)
+            WorkshopItemDefinition fuse = Resources.Load<WorkshopItemDefinition>("WorkshopUi/FuseF02");
+            if (fuse != null && fuse.Visual != null)
             {
-                float x = (i - 1) * 0.15f;
-                StockPart(stock.transform, "Cartucho de fusible", PrimitiveType.Cylinder,
-                    new Vector3(x, 0.15f, 0f), new Vector3(0.042f, 0.065f, 0.042f), body);
-                foreach (float end in new[] { -0.07f, 0.07f })
-                    StockPart(stock.transform, "Terminal", PrimitiveType.Cylinder, new Vector3(x, 0.15f, end),
-                        new Vector3(0.047f, 0.017f, 0.047f), metal);
+                for (int i = 0; i < 3; i++)
+                {
+                    GameObject pickup = DisplayModel(fuse.DisplayName, fuse.Visual, stock.transform,
+                        new Vector3((i-1)*.15f,.109f,0f),.17f,90f);
+                    BoxCollider target = pickup.GetComponent<BoxCollider>();
+                    if (target == null) continue;
+                    target.size = new Vector3(.10f,.075f,.185f);
+                    pickup.AddComponent<WorkshopInventoryPickup>().Configure(fuse);
+                }
             }
-            Inspect(stock.transform, "Caja de fusibles · Los cartuchos de repuesto protegen circuitos. Usa el multímetro para comprobar continuidad.");
             Inspect(storage.Find("TableroDistribucion"),
                 "Cuadro eléctrico · Distribuye la alimentación hacia los circuitos del colegio.");
             Inspect(storage.Find("Carrete de cable"), "Carrete · Reserva de conductor para reparaciones de cableado.");
             Inspect(storage.Find("TomacorrienteIndustrial"), "Tomacorriente industrial · Punto de conexión para equipos del taller.");
+        }
+
+        private static void ConnectVideoBench(Transform room, Transform bench)
+        {
+            Transform outlet = room.Find("Almacenamiento y electricidad/Tomacorriente") ??
+                room.Find("Almacenamiento y electricidad/TomacorrienteIndustrial");
+            Transform tv = bench.Find("Televisor CRT");
+            Transform deck = bench.Find("Videocasetera VHS");
+            Material insulation = deck?.Find("Chasis")?.GetComponent<Renderer>()?.sharedMaterial;
+            if (outlet == null || tv == null || deck == null || insulation == null) return;
+            Transform insert = outlet.Find("TomacorrienteIndustrial_Root/TomacorrienteIndustrial_InsertoContactos");
+            Renderer contacts = insert != null ? insert.GetComponent<Renderer>() : null;
+            Vector3 jack = room.InverseTransformPoint(contacts != null ? contacts.bounds.center : outlet.position);
+            if (contacts == null) jack += new Vector3(0f,.062f,-.041f);
+            Vector3 splitter = jack + new Vector3(0f, -.167f, -.035f);
+            Vector3 tvJack = room.InverseTransformPoint(tv.TransformPoint(new Vector3(-.01f,.16f,.360f)));
+            Vector3 deckJack = room.InverseTransformPoint(deck.TransformPoint(new Vector3(.13f,.08f,.214f)));
+            Vector3 plugCenter = jack + Vector3.back*.025f;
+            Transform plug = StockPart(room,"Clavija del banco audiovisual",PrimitiveType.Cylinder,
+                plugCenter,new Vector3(.041f,.023f,.041f),insulation);
+            plug.localRotation = Quaternion.Euler(90f,0f,0f);
+            plug.GetComponent<Collider>().enabled = false;
+            Cable("Alimentación del enchufe", .015f, plugCenter, jack + Vector3.back*.057f,
+                splitter + Vector3.up*.035f, splitter);
+            Cable("Alimentación del CRT", .013f,
+                tvJack, tvJack + new Vector3(.03f,-.07f,.069f),
+                new Vector3(-.02f,1.14f,3.42f), new Vector3(.61f,1.14f,3.43f),
+                new Vector3(1.18f,1.13f,3.48f), splitter + Vector3.left*.015f);
+            Cable("Alimentación de la videocasetera", .011f,
+                deckJack, deckJack + new Vector3(.04f,-.045f,.13f),
+                new Vector3(1.10f,1.13f,3.40f), new Vector3(1.53f,1.12f,3.52f),
+                splitter + Vector3.right*.015f);
+            StockPart(room,"Adaptador de dos tomas",PrimitiveType.Cube,splitter,new Vector3(.083f,.045f,.046f),insulation)
+                .GetComponent<Collider>().enabled = false;
+
+            void Cable(string name, float width, params Vector3[] points)
+            {
+                var cable = new GameObject(name).AddComponent<LineRenderer>();
+                cable.transform.SetParent(room,false);
+                cable.sharedMaterial = insulation;
+                cable.useWorldSpace = false;
+                cable.widthMultiplier = width;
+                cable.numCornerVertices = 3;
+                cable.positionCount = points.Length;
+                cable.SetPositions(points);
+            }
         }
 
         private static void AddCase(Transform rack, Material material, string label, string title, string description,
@@ -118,7 +166,7 @@ namespace EcoElectry.Unity.Levels
             if (item != null) item.gameObject.AddComponent<WorkshopInspection>().Description = text;
         }
 
-        private static void StockPart(Transform root, string name, PrimitiveType type, Vector3 position,
+        private static Transform StockPart(Transform root, string name, PrimitiveType type, Vector3 position,
             Vector3 size, Material material)
         {
             GameObject part = GameObject.CreatePrimitive(type);
@@ -128,15 +176,58 @@ namespace EcoElectry.Unity.Levels
             part.transform.localScale = size;
             if (type == PrimitiveType.Cylinder) part.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             if (material != null) part.GetComponent<Renderer>().sharedMaterial = material;
+            return part.transform;
         }
 
-        private static GameObject DisplayModel(string name, GameObject prefab, Transform parent, Vector3 position, float width, float yaw)
+        internal static GameObject DisplayModel(string name, GameObject prefab, Transform parent, Vector3 position, float width, float yaw,
+            bool arrangeGloves = false)
         {
             var root = new GameObject(name);
             root.transform.SetParent(parent, false);
             root.transform.localPosition = position;
             root.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
             var model = Object.Instantiate(prefab, root.transform);
+            if (arrangeGloves)
+            {
+                var skins = model.GetComponentsInChildren<SkinnedMeshRenderer>();
+                var bakedDisplay = root.AddComponent<WorkshopDisplayMeshes>();
+                for (int i = 0; i < skins.Length; i++)
+                {
+                    var piece = new GameObject(skins[i].name, typeof(MeshFilter), typeof(MeshRenderer));
+                    piece.transform.SetParent(root.transform, false);
+                    var mesh = new Mesh { name = skins[i].name + " · pieza expuesta" };
+                    skins[i].BakeMesh(mesh);
+                    bakedDisplay.Meshes.Add(mesh);
+                    var vertices = mesh.vertices;
+                    Vector3 center = skins[i].transform.TransformPoint(mesh.bounds.center);
+                    Quaternion displayRotation = Quaternion.Euler(0, 72f + i * 25f, 0);
+                    for (int j = 0; j < vertices.Length; j++)
+                        vertices[j] = displayRotation * (skins[i].transform.TransformPoint(vertices[j]) - center);
+                    mesh.vertices = vertices;
+                    mesh.RecalculateBounds();
+                    mesh.RecalculateNormals();
+                    piece.transform.localPosition = new Vector3((i - .5f) * .145f, -mesh.bounds.min.y, i * .045f);
+                    piece.GetComponent<MeshFilter>().sharedMesh = mesh;
+                    piece.GetComponent<MeshRenderer>().sharedMaterials = skins[i].sharedMaterials;
+                    string side = skins[i].name.EndsWith("_R", System.StringComparison.OrdinalIgnoreCase) ? ".R" : ".L";
+                    Transform wrist = System.Array.Find(skins[i].bones, bone => bone != null && bone.name == "Hand" + side);
+                    Transform middle = System.Array.Find(skins[i].bones, bone => bone != null && bone.name == "Middle01" + side);
+                    if (wrist != null && middle != null)
+                    {
+                        Vector3 fingers = (middle.position - wrist.position).normalized;
+                        var cuff = new GameObject("Puño del guante").transform;
+                        cuff.SetParent(piece.transform, false);
+                        cuff.SetLocalPositionAndRotation(displayRotation * (wrist.position - center - fingers * .045f),
+                            Quaternion.LookRotation(displayRotation * fingers, displayRotation * model.transform.up));
+                    }
+                }
+                model.SetActive(false);
+                Object.Destroy(model);
+                var touch = root.AddComponent<BoxCollider>();
+                touch.center = new Vector3(0, .055f, .02f);
+                touch.size = new Vector3(.32f, .11f, .29f);
+                return root;
+            }
             foreach (Collider collider in model.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
             foreach (Light light in model.GetComponentsInChildren<Light>(true)) light.enabled = false;
             Renderer[] renderers = model.GetComponentsInChildren<Renderer>();
@@ -155,20 +246,5 @@ namespace EcoElectry.Unity.Levels
             return root;
         }
 
-        private static void ImproveLighting(Transform room)
-        {
-            Transform fixtures = room.Find("Iluminación");
-            if (fixtures != null)
-                foreach (Light light in fixtures.GetComponentsInChildren<Light>())
-                    if (light.name.StartsWith("Fluorescente")) light.intensity *= 1.45f;
-
-            var fill = new GameObject("Relleno · banco y estantes").AddComponent<Light>();
-            fill.transform.SetParent(room, false);
-            fill.transform.localPosition = new Vector3(1.1f, 2.65f, 1.32f);
-            fill.type = LightType.Point;
-            fill.color = new Color32(236, 226, 203, 255);
-            fill.range = 4.65f;
-            fill.intensity = 2.4f;
-        }
     }
 }

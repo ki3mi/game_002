@@ -51,6 +51,7 @@ namespace EcoElectry.Unity.Survival
         private Transform caseHinge;
         private GameObject caseBattery;
         private bool compartment;
+        private bool supplyCase;
         private Vector2 angle;
         private float zoom;
         private Vector2 dragStart;
@@ -97,20 +98,20 @@ namespace EcoElectry.Unity.Survival
         public void ShowCase(bool opened, bool hasBattery)
         {
             BeginModel(false);
+            supplyCase = true;
             Collider latch;
             (caseHinge, latch) = SupplyCaseGeometry.Build(model, Block);
             targets.Add(latch, new Hit(TargetKind.Latch));
             caseBattery = Group("Contenido", model, new Vector3(.11f, .015f, -.09f)).gameObject;
             Spawn(assets.Cell, caseBattery.transform);
             SetCaseOpen(opened, hasBattery);
-            if (!opened) Rotate(new Vector2(-18, 8));
+            ResetView();
         }
 
         public void SetCaseOpen(bool opened, bool hasBattery)
         {
             caseHinge.localRotation = Quaternion.Euler(opened ? SupplyCaseGeometry.OpenAngle : 0, 0, 0);
             caseBattery.SetActive(opened && hasBattery);
-            if (opened) Rotate(new Vector2(156, 7) - angle);
         }
 
         public void ResetView()
@@ -123,7 +124,7 @@ namespace EcoElectry.Unity.Survival
             camera.orthographicSize = compartment ? 1.76f : NormalSize;
             pivot.localPosition = compartment ? new Vector3(.31f, -.48f, 0) : Vector3.zero;
             pivot.localScale = Vector3.one;
-            Rotate(compartment ? new Vector2(-13, -42) : Vector2.zero);
+            Rotate(compartment ? new Vector2(-13, -42) : supplyCase ? new Vector2(154f, 3f) : Vector2.zero);
             if (repairModel)
             {
                 camera.transform.SetLocalPositionAndRotation(new Vector3(0, 0, -7f), Quaternion.identity);
@@ -222,6 +223,7 @@ namespace EcoElectry.Unity.Survival
             }
             targets.Clear();
             compartment = showCompartment;
+            supplyCase = false;
             repairModel = false;
             repairMotion = null;
             compartmentCells.Clear();

@@ -14,6 +14,7 @@ namespace EcoElectry.Unity.Survival
         {
             current = null;
             supplyCut = false;
+            Levels.WorkshopTraining.ClearEquipment();
         }
 
         internal static void CutSupply()

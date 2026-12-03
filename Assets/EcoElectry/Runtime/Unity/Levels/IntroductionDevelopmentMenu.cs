@@ -7,6 +7,7 @@ namespace EcoElectry.Unity.Levels
     {
         internal const int ChangeView = 3;
         internal const int Close = 4;
+        internal const int SkipTutorial = 5;
 
         private static readonly Color Ink = new Color32(38, 39, 32, 255);
         private static readonly Color Note = new Color32(79, 73, 58, 255);
@@ -18,7 +19,7 @@ namespace EcoElectry.Unity.Levels
         internal static int Draw(bool thirdPerson, bool canChangeView)
         {
             PrepareStyles();
-            const float width = 418f, height = 444f;
+            const float width = 418f, height = 496f;
             float scale = Mathf.Min(1.1f, (Screen.width - 32f) / width, (Screen.height - 32f) / height);
             float x = Mathf.Min(Screen.width * .06f, Screen.width - width * scale - 16f);
             float y = (Screen.height - height * scale) * .5f;
@@ -35,21 +36,22 @@ namespace EcoElectry.Unity.Levels
                 GUI.Label(new Rect(34, 100, 346, 27), "Saltar a", section);
 
                 if (Checkpoint(135, "Estacionamiento", "Llegada al colegio")) return 0;
-                if (Checkpoint(187, "Sala de mantenimiento", "Antes de reproducir el VHS")) return 1;
-                if (Checkpoint(239, "Tutorial", "Después del VHS")) return 2;
+                if (Checkpoint(187, "Sala de mantenimiento", "Entrada al taller")) return 1;
+                if (Checkpoint(239, "Tutorial", "Banco de indumentaria")) return 2;
+                if (Checkpoint(291, "Tutorial Skip", "Equipo puesto · entrada al colegio")) return SkipTutorial;
 
-                MaintenanceUi.Paint(new Rect(34, 302, 346, 1), Rule);
-                GUI.Label(new Rect(34, 311, 346, 26), "Perspectiva", section);
+                MaintenanceUi.Paint(new Rect(34, 354, 346, 1), Rule);
+                GUI.Label(new Rect(34, 363, 346, 26), "Perspectiva", section);
                 string view = thirdPerson ? "Ver en primera persona" : "Ver en tercera persona";
                 if (canChangeView)
                 {
-                    if (TextLink(new Rect(34, 337, 346, 34), view, link)) return ChangeView;
+                    if (TextLink(new Rect(34, 389, 346, 34), view, link)) return ChangeView;
                 }
-                else GUI.Label(new Rect(34, 341, 346, 24), "Disponible al bajar de la camioneta", note);
+                else GUI.Label(new Rect(34, 393, 346, 24), "Disponible al bajar de la camioneta", note);
 
-                MaintenanceUi.Paint(new Rect(34, 384, 346, 1), Rule);
-                GUI.Label(new Rect(254, 391, 126, 29), "L  /  Esc", footer);
-                return TextLink(new Rect(34, 391, 140, 29), "Cerrar", footer) ? Close : -1;
+                MaintenanceUi.Paint(new Rect(34, 436, 346, 1), Rule);
+                GUI.Label(new Rect(254, 443, 126, 29), "L  /  Esc", footer);
+                return TextLink(new Rect(34, 443, 140, 29), "Cerrar", footer) ? Close : -1;
             }
             finally
             {

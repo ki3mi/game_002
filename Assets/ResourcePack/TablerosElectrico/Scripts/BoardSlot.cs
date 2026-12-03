@@ -39,6 +39,7 @@ namespace TablerosEnergia
         public InterruptorInteractivo SwitchControl => switchControl;
         public ModularBoard Board => owner != null ? owner : GetComponentInParent<ModularBoard>();
         public Transform OutputPort => outputPort;
+        internal GameObject ComponentPrefab => componentPrefab;
         public event Action<BoardSlot> Changed;
 
         public bool RequestedOn

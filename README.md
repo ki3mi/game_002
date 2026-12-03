@@ -18,11 +18,11 @@ El diseño aborda el **ODS 7** mediante decisiones sobre generación renovable, 
 3. En el Editor, abre [`Startup.unity`](Assets/EcoElectry/Content/Scenes/Startup.unity) y pulsa **Play** para ver el menú. **Iniciar turno** carga el prólogo. **Capítulos** da acceso directo a la introducción, la planta baja y el piso superior.
 4. En **Window > General > Test Runner** puedes ejecutar las pruebas de configuración en **Edit Mode** y **Play Mode**. Usa **Tools > EcoElectry > Validar definiciones de nivel** para revisar los datos y los identificadores de nivel.
 
-El prólogo transcurre en la carretera del bosque y el exterior del colegio. La primera sección interior se montará en una escena propia. [Introducción](Docs/Nivel%200%20Introducci%C3%B3n/Nivel_0_Contexto.md) · [Plan del mapa del nivel 1](Docs/Nivel%201/Nivel_1_Etapa_1.md)
+El prólogo de pasillos da paso a la carretera, la llegada al colegio y el taller M-01 en Level00. La planta baja y el piso superior tienen escenas propias. [Introducción](Docs/Nivel%200%20Introducci%C3%B3n/Nivel_0_Contexto.md) · [Plan del mapa del nivel 1](Docs/Nivel%201/Nivel_1_Etapa_1.md)
 
 ## Sandbox eléctrico
 
-Abre [SandboxElectrical.unity](Assets/EcoElectry/Content/Scenes/SandboxElectrical.unity) y pulsa **Play**. Usa **WASD** para caminar, arrastra con el botón derecho para mirar y usa el botón **Cámara** o la tecla **C** para alternar entre primera y tercera persona. Pulsa **Esc** para salir de una intervención. El panel lateral conserva las acciones de montaje eléctrico, cableado y herramientas.
+Abre [SandboxElectrical.unity](Assets/EcoElectry/Content/Scenes/Development/SandboxElectrical.unity) y pulsa **Play**. Usa **WASD** para caminar, arrastra con el botón derecho para mirar y usa el botón **Cámara** o la tecla **C** para alternar entre primera y tercera persona. Pulsa **Esc** para salir de una intervención. El panel lateral conserva las acciones de montaje eléctrico, cableado y herramientas.
 
 En la barra inferior **Modelos**, elige una familia o cambia de página para encontrar una pieza. Apunta a la grilla del suelo y haz clic cuando la huella esté verde. Cada celda mide **0,5 × 0,5 m**. Pulsa **R** para girar, **Esc** para cancelar o **Deshacer** para retirar la última pieza. La barra sirve para componer el escenario. El montaje eléctrico usa los anclajes del panel lateral. **Reiniciar caso** retira las piezas de la grilla y restaura la instalación del caso.
 
@@ -45,3 +45,5 @@ Los datos y las referencias a los prefabs del circuito están en [SandboxElectri
 | [Mecánicas](Docs/Mecanicas.md) | Construcción, cableado, simulación, estrellas, economía y habilidades. |
 | [Nivel 1 · Planta baja](Docs/Nivel%201/Nivel_1_Etapa_1.md) | Distribución del colegio, orden de montaje y pruebas de recorrido. |
 | [Arquitectura](Docs/Arquitectura.md) | Organización del código, escenas, datos, prefabs y modelos 3D. |
+| [Inventario del taller](Docs/Inventario-del-taller.md) | Estuche de Level00, capacidad, recogida, equipamiento y alta de objetos. |
+| [Integración de niveles](Docs/Integracion-de-niveles.md) | Dependencias, puntos de reutilización y pruebas para incorporar equipamiento y prácticas en otras escenas. |

@@ -140,6 +140,14 @@ namespace EcoElectry.Application.Survival
             return true;
         }
 
+        public bool TryUseWorkshopFuse()
+        {
+            if (!ClueRead || positions[SlotCount] != FusePosition.World || Spare.Reference != "F-02" ||
+                !session.ConsumeWorkshopFuse()) return false;
+            positions[SlotCount] = FusePosition.Inventory;
+            return true;
+        }
+
         internal void Record(int index, bool conducts) => readings[Cartridges[index].Id] = conducts;
     }
 

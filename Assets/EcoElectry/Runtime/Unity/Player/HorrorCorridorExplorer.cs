@@ -46,6 +46,7 @@ namespace EcoElectry.Unity.Player
         private CorridorBrightness brightness;
         private CorridorFlicker flashlightFlicker;
         private SurvivalScene survival;
+        private HorrorPrologue prologue;
         private float flashlightIntensity;
         private float flashlightAimDistance, flashlightFarTime;
         private Transform flashlightMount;
@@ -65,6 +66,7 @@ namespace EcoElectry.Unity.Player
         private bool sprintLatched;
         private bool fastSprintRequested;
         private FirstPersonBody presentation;
+        private float dressing, dressingCrouch;
         private Vector3 groundVelocity;
         private Vector3 walkIntent;
         private Transform eyes;
@@ -79,9 +81,18 @@ namespace EcoElectry.Unity.Player
         internal bool CanChangePerspective => isActiveAndEnabled && presentation != null && view.isActiveAndEnabled;
         internal bool IsThirdPerson => thirdPerson;
         internal bool IsUsingSurvivalMenu => survival?.BlocksExplorerInput == true;
+        internal bool PrologueControlsRestricted => prologue != null && prologue.isActiveAndEnabled;
+        internal float WalkingIntensity => Mathf.Clamp01(groundVelocity.magnitude / Mathf.Max(.1f, walkSpeed));
+        private bool IsPrologueOpening => PrologueControlsRestricted && prologue.IsOpening;
         internal bool CanReach => isActiveAndEnabled && view != null && view.isActiveAndEnabled && Time.timeScale > 0f &&
-            Cursor.lockState == CursorLockMode.Locked && !IsImageMenuOpen && !IsUsingSurvivalMenu;
+            Cursor.lockState == CursorLockMode.Locked && !IsImageMenuOpen && !IsUsingSurvivalMenu && !IsPrologueOpening;
         internal bool IsImageMenuOpen => brightness?.IsOpen == true;
+        internal Camera WorkshopView => view;
+
+        internal void SetWorkshopCamera(bool mounted)
+        {
+            if (brightness != null) brightness.WorkshopCamera = mounted;
+        }
 
         internal bool TryAimHit(Ray ray, float reach, QueryTriggerInteraction triggers, out RaycastHit bestHit)
         {
@@ -128,6 +139,7 @@ namespace EcoElectry.Unity.Player
         {
             body = GetComponent<CharacterController>();
             survival = GetComponent<SurvivalScene>();
+            prologue = GetComponent<HorrorPrologue>();
             move = controls?.FindAction("Player/Move")?.Clone();
             look = controls?.FindAction("Player/Look")?.Clone();
             if (move == null || look == null || view == null || flashlight == null)
@@ -230,7 +242,7 @@ namespace EcoElectry.Unity.Player
         {
             walkIntent = Vector3.zero;
             jumpContactThisFrame = false;
-            if (survival != null && survival.BlocksExplorerInput)
+            if (IsPrologueOpening || IsUsingSurvivalMenu || dressing > .001f)
             {
                 velocity = Vector3.zero;
                 groundVelocity = Vector3.zero;
@@ -266,7 +278,7 @@ namespace EcoElectry.Unity.Player
 
             if (escapePressed) SetCursorLocked(false);
             else if (Mouse.current?.leftButton.wasPressedThisFrame == true) SetCursorLocked(true);
-            if (toggleLight.WasPressedThisFrame())
+            if (!PrologueControlsRestricted && toggleLight.WasPressedThisFrame())
             {
                 if (survival != null && survival.IsReady) survival.ToggleFlashlight();
                 else PresentBeam(!flashlight.enabled);
@@ -281,11 +293,13 @@ namespace EcoElectry.Unity.Player
             if (GamePreferences.Read(GamePreferences.Invert, 0) != 0) delta.y = -delta.y;
             transform.Rotate(0f, delta.x, 0f);
             pitch = Mathf.Clamp(pitch - delta.y, -85f, 85f);
-            bool toggle = GamePreferences.Read(GamePreferences.Sprint, 0) != 0;
+            bool canSprint = !PrologueControlsRestricted;
+            bool toggle = canSprint && GamePreferences.Read(GamePreferences.Sprint, 0) != 0;
             if (toggle && sprint?.WasPressedThisFrame() == true) sprintLatched = !sprintLatched;
             if (jump.WasPressedThisFrame()) jumpBuffer = JumpBuffer;
-            fastSprintRequested = keyboard != null && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed);
-            Walk(move.ReadValue<Vector2>(), Time.deltaTime, toggle ? sprintLatched : sprint?.IsPressed() == true);
+            fastSprintRequested = canSprint && keyboard != null && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed);
+            Walk(move.ReadValue<Vector2>(), Time.deltaTime,
+                canSprint && (toggle ? sprintLatched : sprint?.IsPressed() == true));
         }
 
         private void Walk(Vector2 input, float dt, bool sprinting)
@@ -487,15 +501,37 @@ namespace EcoElectry.Unity.Player
 
         internal Transform PropGrip => presentation?.PropGrip;
 
+        internal Levels.IWorkshopProtection WorkshopProtection() => presentation?.WorkshopProtection();
+        internal Vector3 WorkshopCuffCenter(bool right, float offset) =>
+            presentation?.WorkshopCuffCenter(right, offset) ?? transform.position;
+        internal Vector3 WorkshopPinchCenter(bool right) =>
+            presentation?.WorkshopPinchCenter(right) ?? transform.position;
+        internal void PresentMirrorBody(bool reflecting) => presentation?.SetThirdPerson(reflecting || IsThirdPerson);
+        internal void MountWorkshopDevice(GameObject source, bool helmet) => presentation?.MountWorkshopDevice(source, helmet);
+        internal float WorkshopEyeHeight => eyeHeight;
+        internal void SetWorkshopPose(float weight,float crouch,Vector3? left,Vector3? right,
+            Levels.WorkshopHandPose? leftDetail = null, Levels.WorkshopHandPose? rightDetail = null)
+        {
+            dressing = weight;
+            dressingCrouch = crouch;
+            presentation?.SetWorkshopPose(weight,crouch,left,right,leftDetail,rightDetail);
+        }
+
         internal void CarryProp(Transform surface) => presentation?.CarryProp(surface);
 
         internal void SetPracticeGrip(HandGripKind kind, Transform surface = null) => presentation?.SetPracticeGrip(kind, surface);
 
         internal void ShowHeldItem(GameObject model) => presentation?.HoldItem(model, flashlight: false);
+        internal void EquipWorkshopTool(GameObject model) => presentation?.HoldItem(model, flashlight: false, persistent: true);
 
         internal void EquipFlashlight(GameObject model)
         {
             if (presentation == null) return;
+            if (model == null)
+            {
+                flashlight.transform.SetParent(flashlightMount, false);
+                PresentBeam(false);
+            }
             presentation.HoldItem(model, flashlight: true);
             flashlightAimDistance = flashlightFarTime = 0f;
             Transform lens = presentation.LampEmitter;
@@ -509,6 +545,8 @@ namespace EcoElectry.Unity.Player
         {
             if (!isActiveAndEnabled || view == null || !view.isActiveAndEnabled) return;
             bool canAnimate = survival?.BlocksExplorerInput != true && !IsImageMenuOpen;
+            if (presentation != null)
+                presentation.FatiguePose = PrologueControlsRestricted ? prologue.FatiguePose : Vector3.zero;
             if (presentation?.LampEmitter != null)
                 presentation.LampAimPoint = FlashlightAimPoint();
             presentation?.Tick(canAnimate ? groundVelocity : Vector3.zero, canAnimate ? walkIntent : Vector3.zero,
@@ -614,6 +652,7 @@ namespace EcoElectry.Unity.Player
                 offset.z = Mathf.Lerp(.11f, .245f, thirdPerson ? 0f :
                     Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(30f, 73f, pitch)));
             float height = eyeHeight + offset.y;
+            height -= dressingCrouch * .34f;
 
             // Keep the entire near plane inside the collision capsule, even facing a jamb side-on.
             float halfSegment = Mathf.Max(0f, body.height * 0.5f - body.radius);
@@ -622,14 +661,16 @@ namespace EcoElectry.Unity.Player
             float planeRadius = view.nearClipPlane * Mathf.Sqrt(1f + halfPlane * halfPlane * (1f + view.aspect * view.aspect));
             float safeRadius = Mathf.Max(0f, body.radius - body.skinWidth - planeRadius);
             float clearance = Mathf.Sqrt(Mathf.Max(0f, safeRadius * safeRadius - capDistance * capDistance));
-            Quaternion rotation = Quaternion.Euler(pitch, 0f, 0f);
+            Quaternion rotation = Quaternion.Euler(Mathf.Clamp(pitch+dressingCrouch*25f,-85f,86f),0f,0f);
             Vector3 horizontal = new(offset.x, 0f, offset.z);
             if (horizontal.sqrMagnitude > clearance * clearance)
                 horizontal = FitEyeOffset(horizontal, height, rotation, halfSegment, halfPlane, clearance);
             eyes.SetLocalPositionAndRotation(Vector3.up * height + horizontal, rotation);
             if (!thirdPerson)
             {
-                view.transform.SetPositionAndRotation(eyes.position, eyes.rotation);
+                float fatigueRoll = !MaintenanceUi.ReducedMotion && PrologueControlsRestricted && !IsImageMenuOpen
+                    ? prologue.FatiguePose.z * .32f : 0f;
+                view.transform.SetPositionAndRotation(eyes.position, eyes.rotation * Quaternion.Euler(0f, 0f, fatigueRoll));
                 return;
             }
 

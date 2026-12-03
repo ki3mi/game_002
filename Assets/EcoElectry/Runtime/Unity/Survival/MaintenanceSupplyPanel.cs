@@ -1,7 +1,6 @@
 using EcoElectry.Unity.Player;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.SceneManagement;
 
 namespace EcoElectry.Unity.Survival
 {
@@ -15,14 +14,14 @@ namespace EcoElectry.Unity.Survival
         [SerializeField] private string schoolScene;
 
         private bool aimed;
-        private bool loading;
+        internal string SchoolScene => schoolScene;
         private GUIStyle style;
 
         private void Start() => ShowSwitchPosition();
 
         private void Update()
         {
-            aimed = !loading && explorer.isActiveAndEnabled && !explorer.IsImageMenuOpen &&
+            aimed = explorer.isActiveAndEnabled && !explorer.IsImageMenuOpen &&
                 Cursor.lockState == CursorLockMode.Locked && explorer.TryAimHit(
                     view.ViewportPointToRay(new Vector3(.5f, .5f)), 2.4f,
                     QueryTriggerInteraction.Ignore, out RaycastHit hit) && hit.collider == panel;
@@ -38,13 +37,6 @@ namespace EcoElectry.Unity.Survival
                 ShowSwitchPosition();
                 return;
             }
-            int scene = SceneUtility.GetBuildIndexByScenePath(schoolScene);
-            if (scene < 0)
-            {
-                Debug.LogError("Registra la escena del colegio en la compilación.", this);
-                return;
-            }
-            loading = SceneManager.LoadSceneAsync(scene) != null;
         }
 
         private void ShowSwitchPosition() => lever.localRotation = Quaternion.Euler(SurvivalRun.SupplyCut ? -32 : 32, 0, 0);
@@ -59,7 +51,7 @@ namespace EcoElectry.Unity.Survival
             GUI.DrawTexture(area, Texture2D.whiteTexture);
             GUI.color = previous;
             GUI.Label(area, SurvivalRun.SupplyCut
-                ? "Suministro cortado. El colegio permanecerá apagado.\nE   Entrar al colegio"
+                ? "Suministro cortado. Dirígete a la entrada principal."
                 : "Aísla el circuito antes de desmontar o medir.\nE   Cortar suministro del colegio", style);
         }
     }

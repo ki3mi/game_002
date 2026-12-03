@@ -16,6 +16,7 @@ namespace EcoElectry.Unity.Player
         private readonly Quaternion spineRest, upperChestRest, neckRest, headRest, neckFacing, headFacing;
         private Vector3 runTorsoAngles;
         private float runTorsoWeight, runHeadNod;
+        internal Vector3 FatiguePose { private get; set; }
 
         private void PoseUpperBody(Vector3 lean, bool grounded, float dt)
         {
@@ -43,20 +44,21 @@ namespace EcoElectry.Unity.Player
 
             Quaternion axes = Quaternion.AngleAxis(bodyYaw, player.up);
             Quaternion inverseAxes = Quaternion.Inverse(axes);
+            Vector3 torsoAngles = runTorsoAngles + FatiguePose * (1f - Mathf.Max(airWeight, landingBrace));
             float spineShare = spine != null ? .44f : 0f;
             float upperShare = upperChest != null ? .20f : 0f;
             if (spine != null)
-                spine.rotation = axes * Quaternion.Euler(runTorsoAngles * spineShare) * inverseAxes *
+                spine.rotation = axes * Quaternion.Euler(torsoAngles * spineShare) * inverseAxes *
                     spine.parent.rotation * spineRest;
 
             Vector3 leanAxis = Vector3.Cross(player.up, lean);
             Quaternion tilt = leanAxis.sqrMagnitude > .001f ? Quaternion.AngleAxis(lean.magnitude, leanAxis) : Quaternion.identity;
             float twist = torsoYaw * .34f + armPhase * gait * (5f + run * 8.5f) * (1f - runTorsoWeight);
             chest.rotation = tilt * Quaternion.AngleAxis(twist, player.up) *
-                axes * Quaternion.Euler(runTorsoAngles * (1f - spineShare - upperShare)) * inverseAxes *
+                axes * Quaternion.Euler(torsoAngles * (1f - spineShare - upperShare)) * inverseAxes *
                 chest.parent.rotation * chestRest;
             if (upperChest != null)
-                upperChest.rotation = axes * Quaternion.Euler(runTorsoAngles * upperShare) * inverseAxes *
+                upperChest.rotation = axes * Quaternion.Euler(torsoAngles * upperShare) * inverseAxes *
                     upperChest.parent.rotation * upperChestRest;
 
             // Let the neck absorb part of the torso motion and keep the head looking along the player's heading.

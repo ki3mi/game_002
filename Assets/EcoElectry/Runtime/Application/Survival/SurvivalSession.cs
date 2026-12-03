@@ -34,7 +34,20 @@ namespace EcoElectry.Application.Survival
         public double Fear => fear.Value;
         public bool ShowFear => fear.Visible;
         public bool SupplyCut { get; private set; }
+        public int WorkshopFuseCount { get; private set; }
         public IReadOnlyList<BatteryCell> Inventory { get; }
+
+        public void AddWorkshopFuses(int amount)
+        {
+            if (amount > 0) WorkshopFuseCount += amount;
+        }
+
+        internal bool ConsumeWorkshopFuse()
+        {
+            if (WorkshopFuseCount == 0) return false;
+            WorkshopFuseCount--;
+            return true;
+        }
 
         public void CutSupply() => SupplyCut = true;
 

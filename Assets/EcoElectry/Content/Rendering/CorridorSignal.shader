@@ -16,6 +16,7 @@ Shader "Hidden/EcoElectry/CorridorSignal"
             float _GrainInterference;
             float _ScareInterference;
             float _DarkSpecks;
+            float _TelevisionSnow;
 
             float Noise(float2 cell)
             {
@@ -28,6 +29,19 @@ Shader "Hidden/EcoElectry/CorridorSignal"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.texcoord;
+                if (_TelevisionSnow > 0.0)
+                {
+                    float frame = _TelevisionSnow < .75 ? 0.0 : floor(_Time.y * 30.0);
+                    float2 pixel = input.positionCS.xy;
+                    float lineOffset = Noise(float2(floor(pixel.y * .5), frame + 12.0));
+                    float noise = Noise(floor(float2(pixel.x * .64 + lineOffset * 11.0, pixel.y * .74)) +
+                        float2(frame * 13.79, frame * 7.31));
+                    float snow = lerp(.045, .83, smoothstep(.28, .72, noise)) *
+                        (.83 + .17 * step(.5, frac(pixel.y * .5)));
+                    snow = lerp(.19, snow, _TelevisionSnow);
+                    return half4(snow, snow, snow, 1.0);
+                }
+
                 float phase = _Signal.z;
                 float center = _Signal.x + floor(phase * 3.0) * 0.009;
                 float ribbon = 1.0 - smoothstep(0.009, 0.022, abs(uv.y - center));
@@ -56,7 +70,7 @@ Shader "Hidden/EcoElectry/CorridorSignal"
                 if (_ScareInterference > 0.0)
                 {
                     float frame = _ScareInterference < .2 ? 0.0 : noiseFrame;
-                    float2 tile = floor(input.positionCS.xy / float2(4.0, 2.0));
+                    float2 tile = floor(input.positionCS.xy / float2(3.0, 2.0));
                     float row = Noise(float2(tile.y, frame));
                     float snow = Noise(tile + float2(frame * 7.13, frame * 2.57)) - .5;
                     float scanline = step(.69, frac(uv.y * 230.0));
@@ -64,12 +78,12 @@ Shader "Hidden/EcoElectry/CorridorSignal"
                     color.rgb *= tint * (1.0 - _ScareInterference * (.05 + .075 * scanline));
                     float fine = Noise(input.positionCS.xy + float2(frame * 2.37, frame * 9.17)) - .5;
                     half luminance = dot(max(color.rgb, 0.0), half3(.2126, .7152, .0722));
-                    float textureGain = .031 + min(.09, sqrt(luminance) * .13);
+                    float textureGain = .068 + min(.17, sqrt(luminance) * .28);
                     color.rgb = max(0.0, color.rgb + _ScareInterference *
-                        (textureGain * fine + .025 * snow + .012 * step(.93, row)) * half3(1.0, .80, .82));
+                        (textureGain * fine + .061 * snow + .019 * step(.93, row)) * half3(1.0, .80, .82));
                     float specks = Noise(floor(input.positionCS.xy / 2.0) + float2(frame * 5.1, frame * 2.9));
                     half3 speckColor = lerp(half3(.038, .003, .006), half3(.002, .001, .002), step(.965, specks));
-                    color.rgb = lerp(color.rgb, speckColor, _DarkSpecks * step(.90, specks));
+                    color.rgb = lerp(color.rgb, speckColor, _DarkSpecks * step(.85, specks));
                 }
                 color.rgb *= (1.0 - 0.09 * abs(strength) * echo) * (1.0 - _Signal.w);
                 return color;

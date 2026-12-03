@@ -37,6 +37,7 @@ namespace EcoElectry.Unity.Player
         private bool changed;
 
         internal bool IsOpen { get; private set; }
+        internal bool WorkshopCamera { get; set; }
 
         internal CorridorBrightness(Camera view, Light flashlight, string brightnessPreferenceKey, string grainPreferenceKey)
         {
@@ -99,13 +100,15 @@ namespace EcoElectry.Unity.Player
         }
 
         private static GUIStyle imageTitle;
+        private static GUIStyle sliderLabel;
+        private static GUIStyle sliderValue;
         private static GUIStyle sliderThumb;
         private static Texture2D imageBackdrop;
 
         internal void Draw(string closeKey)
         {
-            const float width = 360f;
-            float height = grain != null ? 226f : 162f;
+            float width = WorkshopCamera ? 420f : 360f;
+            float height = (grain != null ? 226f : 162f) + (WorkshopCamera ? 126f : 0f);
             float scale = Mathf.Min(Mathf.Clamp(Screen.height / 640f, 0.85f, 1.6f),
                 Screen.width / (width + 24f), Screen.height / (height + 48f));
             var matrix = GUI.matrix;
@@ -120,21 +123,42 @@ namespace EcoElectry.Unity.Player
             imageTitle ??= new GUIStyle(GUI.skin.label) { font = Bootstrap.MaintenanceUi.PrintFont,
                 fontSize = 38, alignment = TextAnchor.MiddleLeft };
             imageTitle.normal.textColor = Bootstrap.MaintenanceUi.Paper;
-            GUI.Label(new Rect(x + 14f, y, 324f, 45f), "Imagen", imageTitle);
+            if (WorkshopCamera)
+            {
+                MaintenanceUi.Paint(new Rect(x,y,width,height),new Color32(21,27,36,156));
+                MaintenanceUi.Paint(new Rect(x,y,1f,height),new Color32(190,197,207,62));
+                MaintenanceUi.Paint(new Rect(x+16,y+44,39,2),MaintenanceUi.Brass);
+            }
+            GUI.Label(new Rect(x + 14f, y, width - 28f, 45f), WorkshopCamera ? "Señal de cámara" : "Imagen", imageTitle);
 
             int next = DrawSlider(x + 16f, y + 50f, width - 32f, "Brillo del entorno", level, MinLevel, MaxLevel);
             int nextGrain = grain != null
                 ? DrawSlider(x + 16f, y + 113f, width - 32f, "Grano de la cámara", grainLevel, 0, 100)
                 : grainLevel;
+            int noise = WorkshopCameraSettings.Static;
+            int interference = WorkshopCameraSettings.Interference;
+            if (WorkshopCamera)
+            {
+                float signalY = y + (grain != null ? 176f : 113f);
+                noise = DrawSlider(x+16,signalY,width-32,"Estática de la señal",noise,0,100);
+                interference = DrawSlider(x+16,signalY+63,width-32,"Interferencia de cinta",interference,0,100);
+            }
             GUI.Label(new Rect(x + 16f, y + height - 37f, 165f, 22f), $"{closeKey}  Cerrar");
-            if (GUI.Button(new Rect(x + 228f, y + height - 40f, 116f, 28f), "Restablecer",
+            if (GUI.Button(new Rect(x + width - 132f, y + height - 40f, 116f, 28f), "Restablecer",
                 Bootstrap.MaintenanceUi.ButtonStyle))
             {
                 next = DefaultLevel;
                 nextGrain = defaultGrainLevel;
+                noise = WorkshopCameraSettings.DefaultStatic;
+                interference = WorkshopCameraSettings.DefaultInterference;
             }
             GUI.matrix = matrix;
 
+            if (WorkshopCamera && (noise != WorkshopCameraSettings.Static || interference != WorkshopCameraSettings.Interference))
+            {
+                WorkshopCameraSettings.Set(noise,interference);
+                changed = true;
+            }
             if (next == level && nextGrain == grainLevel) return;
             changed = true;
             if (next != level)
@@ -151,8 +175,12 @@ namespace EcoElectry.Unity.Player
 
         private static int DrawSlider(float x, float y, float width, string label, int value, int min, int max)
         {
-            GUI.Label(new Rect(x, y, 190f, 24f), label);
-            GUI.Label(new Rect(x + width - 52f, y, 52f, 24f), $"{value} %");
+            sliderLabel ??= new GUIStyle(GUI.skin.label) { fontSize = 15, alignment = TextAnchor.MiddleLeft };
+            sliderValue ??= new GUIStyle(sliderLabel) { alignment = TextAnchor.MiddleRight };
+            sliderLabel.normal.textColor = MaintenanceUi.Paper;
+            sliderValue.normal.textColor = MaintenanceUi.Brass;
+            GUI.Label(new Rect(x, y, 225f, 24f), label, sliderLabel);
+            GUI.Label(new Rect(x + width - 62f, y, 62f, 24f), $"{value} %", sliderValue);
             sliderThumb ??= new GUIStyle(GUIStyle.none) { fixedWidth = 12f, fixedHeight = 20f };
             float marker = x + 6f + (width - 12f) * Mathf.InverseLerp(min, max, value);
             for (int i = 0; i <= 10; i++)

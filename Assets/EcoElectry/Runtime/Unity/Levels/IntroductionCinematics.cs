@@ -5,6 +5,7 @@ using EcoElectry.Unity.Survival;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Playables;
+using UnityEngine.Video;
 
 namespace EcoElectry.Unity.Levels
 {
@@ -58,7 +59,9 @@ namespace EcoElectry.Unity.Levels
         private float guideStartDistance;
         private Camera walkingView;
         private IntroductionGuard guard;
+        private WorkshopTraining training;
         private IntroductionVhs vhs;
+        private WorkshopInduction induction;
         private HorrorCorridorExplorer walkingExplorer;
         private SurvivalScene workshopTutorial;
         private Transform workshopRoom;
@@ -118,11 +121,14 @@ namespace EcoElectry.Unity.Levels
             presentation = ChapterPresentation.Attach(transform);
             presentation.Show("Camino al colegio", true);
             workshopRoom = maintenanceWaypoint != null ? maintenanceWaypoint.parent.parent : null;
-            GameplayAudio.Loop(workshopRoom?.Find("Iluminación/Fluorescente frío"),
-                GameplayAudio.Shared?.fluorescentHum, .42f, 6f);
-            vhs = IntroductionVhs.Create(workshopRoom?.Find("Banco de trabajo y vídeo"));
             workshopTutorial = IntroductionWorkshop.Setup(workshopRoom, arrival.Walker, tutorialSettings,
                 tutorialModels, tutorialPreviewMaterial);
+            training = workshopRoom?.GetComponent<WorkshopTraining>();
+            training?.Bind(arrival.Walker.GetComponent<HorrorCorridorExplorer>(), workshopTutorial, guilleCall);
+            Transform videoBench = workshopRoom?.Find("Banco de trabajo y vídeo");
+            induction = new WorkshopInduction(Resources.Load<TextAsset>("Level00/Black_Cues"), training?.Recordings,
+                videoBench?.Find("Televisor CRT"));
+            vhs = IntroductionVhs.Create(videoBench, Resources.Load<VideoClip>("Level00/Induccion_M01"));
             dashboard = IntroductionDashboard.Create(truck.transform);
             rain = new IntroductionRain(transform, truck.transform, rainClips);
             if (guardWaypoint != null)
@@ -140,6 +146,8 @@ namespace EcoElectry.Unity.Levels
             guilleCall?.ShowGuide(false);
             guilleCall?.Waypoint.Hide();
             guard?.Stop();
+            induction?.Stop();
+            vhs?.SetMenuPaused(true);
             vhs?.HidePrompt();
         }
 
@@ -181,6 +189,7 @@ namespace EcoElectry.Unity.Levels
                 Time.timeScale = 0f;
             }
             else Time.timeScale = cheatTimeScale;
+            if (value && training?.InventoryOpen == true) training.SetInventory(false);
             vhs?.SetMenuPaused(value);
             if (workshopTutorial != null && workshopTutorial.IsReady) workshopTutorial.SetExternalMenu(value);
             else
@@ -215,14 +224,20 @@ namespace EcoElectry.Unity.Levels
             }
 
             if (phase != Phase.Walking || workshopRoom == null ||
-                !arrival.MoveWalker(workshopRoom.TransformPoint(new Vector3(0f, 0.25f, -1.28f)), workshopRoom.forward)) return;
+                !arrival.MoveWalker(workshopRoom.TransformPoint(new Vector3(0f, .25f, destination == 2 ? 1.38f : -1.28f)),
+                    workshopRoom.forward)) return;
             workshopTutorial?.CloseWorkshopInspection();
             guilleCall.Stop();
             guard?.Skip();
             OpenMaintenanceAccess();
             guilleCall.Waypoint.Complete();
-            vhs?.JumpToTutorial(destination == 2);
-            workshopTutorial?.SetTutorialStarted(destination == 2);
+            if (destination == 2 || vhs == null)
+            {
+                induction?.Stop();
+                vhs?.JumpToTutorial(true);
+                training?.EndGuidedSession();
+                StartWorkshopTraining();
+            }
         }
 
         private void OnDestroy()
@@ -234,11 +249,17 @@ namespace EcoElectry.Unity.Levels
             rain?.Dispose();
             dashboard?.Dispose();
             vhs?.Dispose();
+            induction?.Stop();
         }
 
         private void LateUpdate()
         {
-            if (cheatsOpen) return;
+            if (guilleCall == null) return;
+            if (cheatsOpen)
+            {
+                if (vhs != null) induction.Tick(vhs,training,guilleCall,true);
+                return;
+            }
             guilleCall.Animate();
             if (IsDriving)
             {
@@ -304,9 +325,33 @@ namespace EcoElectry.Unity.Levels
                     OpenMaintenanceAccess(playSound: true);
                 guilleCall.Waypoint.Update(walkingView, position, guardWaypoint, maintenanceWaypoint,
                     guard == null || guard.Finished);
-                vhs?.Tick(walkingView, walkingExplorer?.IsImageMenuOpen != true && (guard == null || guard.Finished), walkingExplorer);
-                workshopTutorial?.SetTutorialStarted(vhs?.Finished == true);
-                if (guilleCall.Waypoint.ReachedWorkshop) ShowWorkshopGuide();
+                if ((guard == null || guard.Finished) && workshopRoom != null)
+                {
+                    Vector3 local = workshopRoom.InverseTransformPoint(position);
+                    bool inWorkshop = Mathf.Abs(local.x) < 4.75f && Mathf.Abs(local.z) < 3.69f && local.y < 3f;
+                    if (inWorkshop)
+                    {
+                        if (vhs == null || vhs.Finished) StartWorkshopTraining();
+                        else
+                        {
+                            vhs.Tick(walkingView, walkingExplorer?.IsImageMenuOpen != true && training?.WaitingForFilmAction != true,
+                                walkingExplorer);
+                            if (vhs.Screening)
+                            {
+                                if (training?.Started != true) guilleCall.Waypoint.Complete();
+                                induction.Tick(vhs,training,guilleCall,false);
+                            }
+                            else if (vhs.TryGetTutorialTarget(out Vector3 focus, out string label, out string step))
+                                guilleCall.Waypoint.ShowTutorial(walkingView,focus,label,step);
+                        }
+                    }
+                    else if (vhs != null)
+                    {
+                        vhs.HidePrompt();
+                        induction.Tick(vhs,training,guilleCall,true);
+                    }
+                }
+                if (walkingView != null) training?.Tick(walkingView, guilleCall.Waypoint, !cheatsOpen);
             }
 
             if (motor.enabled)
@@ -326,22 +371,12 @@ namespace EcoElectry.Unity.Levels
             impactAudio.PlayOneShot(vehicleImpact, Mathf.Lerp(.10f, .40f, Mathf.InverseLerp(2f, 14f, speed)));
         }
 
-        private void ShowWorkshopGuide()
+        private void StartWorkshopTraining()
         {
-            IntroductionWaypoint guide = guilleCall.Waypoint;
-            if (walkingView == null || walkingExplorer?.IsImageMenuOpen == true ||
-                workshopTutorial?.BlocksExplorerInput == true)
-            {
-                guide.Hide();
-                return;
-            }
-
-            if (vhs != null && vhs.TryGetTutorialTarget(out Vector3 position, out string target, out string step))
-                guide.ShowTutorial(walkingView, position, target, step);
-            else if (vhs?.Finished == true && workshopTutorial?.UncollectedFlashlight is Transform flashlight)
-                guide.ShowTutorial(walkingView, flashlight.position + Vector3.up * 0.20f, "Linterna",
-                    "Mira la linterna de la mesa y pulsa E para equiparla.");
-            else guide.Hide();
+            if (training == null || training.Started) return;
+            guilleCall.HideGuardLine();
+            guilleCall.Waypoint.Complete();
+            training.Begin();
         }
 
         public static Pose GuardShotPose(Transform booth, float progress)

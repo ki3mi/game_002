@@ -154,6 +154,16 @@ namespace EcoElectry.Unity.Survival
                 GUI.Label(new Rect(panel.x + 17, panel.y + 46, width - 34, 23),
                     repair.Completed ? RepairStatus() : "Cuarto de Limpieza · Revisar la caja mural de fusibles", labelStyle);
                 DrawRepairLog(panel.x + 17, panel.y + 76, width - 34);
+                if (repair.ClueRead && repair.Position(FuseRepair.SlotCount) == FusePosition.World &&
+                    session.WorkshopFuseCount > 0 &&
+                    GUI.Button(new Rect(panel.x + 17, panel.yMax - 52, width - 34, 34),
+                        $"Usar F-02 del estuche ({session.WorkshopFuseCount})", MaintenanceUi.ButtonStyle) &&
+                    repair.TryUseWorkshopFuse())
+                {
+                    SyncSpareVisibility();
+                    ShowRepairView(RepairView.Inventory);
+                    return;
+                }
                 if (repair.Position(FuseRepair.SlotCount) == FusePosition.Inventory &&
                     GUI.Button(new Rect(panel.x + 17, panel.yMax - 52, width - 34, 34), "Inspeccionar fusible del inventario", MaintenanceUi.ButtonStyle))
                     ShowRepairView(RepairView.Inventory);

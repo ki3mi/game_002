@@ -4,7 +4,7 @@ namespace EcoElectry.Unity.Player
 {
     internal enum HandGripKind
     {
-        None, Flashlight, Cassette, Battery, Screwdriver, Pliers, Wrench, Multimeter, Bottle, Cable, Key
+        None, Flashlight, Cassette, Battery, Screwdriver, Pliers, Wrench, Multimeter, Bottle, Cable, Key, GloveCuff
     }
 
     internal sealed partial class FirstPersonBody
@@ -142,6 +142,7 @@ namespace EcoElectry.Unity.Player
             HandGripKind.Bottle => new(10, new(9, 16, 13), new(19, 31, 20), new(24, 38, 22), new(31, 43, 21), new(38, 47, 24)),
             HandGripKind.Cable => new(31, new(24, 22, 18), new(30, 49, 28), new(32, 48, 28), new(50, 59, 28), new(54, 61, 30)),
             HandGripKind.Key => new(34, new(22, 21, 14), new(37, 44, 27), new(22, 41, 22), new(41, 56, 29), new(46, 61, 30)),
+            HandGripKind.GloveCuff => new(28, new(15, 18, 15), new(28, 38, 23), new(35, 54, 29), new(40, 62, 36), new(44, 65, 34)),
             _ => default
         };
 

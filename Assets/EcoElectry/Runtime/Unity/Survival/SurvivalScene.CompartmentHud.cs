@@ -8,7 +8,7 @@ namespace EcoElectry.Unity.Survival
 {
     public sealed partial class SurvivalScene
     {
-        private static readonly Color Bench = new Color32(37, 43, 38, 255);
+        private static readonly Color Bench = new Color32(30, 38, 48, 130);
         private static readonly Color Brass = MaintenanceUi.Brass;
         private static readonly Color RedLead = new(.84f, .30f, .24f);
         private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es");
@@ -20,27 +20,23 @@ namespace EcoElectry.Unity.Survival
         {
             BatteryInspection inspection = session.Inspection;
             bool interactive = !paused && Time.timeScale > 0;
-            Paint(new Rect(0, 0, Screen.width, Screen.height), new Color(.012f, .023f, .030f, .91f));
-
             float width = Mathf.Min(1540, Screen.width - 42);
-            float height = Mathf.Min(804, Screen.height - 104);
+            float height = Mathf.Min(804, Screen.height - 38);
             var frame = new Rect((Screen.width - width) * .5f, (Screen.height - height) * .5f, width, height);
-            Paint(frame, Surface);
-            Paint(new Rect(frame.x + 22, frame.y + 54, width - 44, 1), Rule);
-            GUI.Label(new Rect(frame.x + 21, frame.y + 10, width - 260, 36), "Compartimento de la linterna", titleStyle);
-            GUI.Label(new Rect(frame.xMax - 280, frame.y + 17, 262, 22), "Arrastra para girar · Rueda para acercar", noteStyle);
+            DrawInspectionFrame(frame, "Compartimento de la linterna");
+            GUI.Label(new Rect(frame.xMax - 310, frame.y + 20, 280, 24), "Arrastra para girar · Rueda para acercar", inspectionHint);
 
             float leftWidth = Mathf.Clamp(width * .216f, 174, 326);
             float rightWidth = Mathf.Clamp(width * .184f, 154, 276);
-            var center = new Rect(frame.x + leftWidth, frame.y + 63, width - leftWidth - rightWidth, height - 115);
+            var center = new Rect(frame.x + leftWidth, frame.y + 75, width - leftWidth - rightWidth, height - 155);
             float aspect = (float)preview.Texture.width / preview.Texture.height;
             float pictureWidth = Mathf.Min(center.width, center.height * aspect);
             var picture = new Rect(center.center.x - pictureWidth / 2, center.center.y - pictureWidth / aspect / 2,
                 pictureWidth, pictureWidth / aspect);
-            Paint(center, Bench);
+            MultimeterFace.Round(center, Bench, 12);
             GUI.DrawTexture(picture, preview.Texture);
 
-            float instrumentHeight = Mathf.Min(395, center.height - 96);
+            float instrumentHeight = Mathf.Min(395, center.height - 98);
             float instrumentWidth = Mathf.Min(leftWidth - 46, instrumentHeight * .68f);
             var instrument = new Rect(frame.x + (leftWidth - instrumentWidth) / 2, center.y + 23, instrumentWidth, instrumentHeight);
             MeterMode selectedMode = meterFace.Draw(instrument, inspection.Meter, interactive);
@@ -57,31 +53,50 @@ namespace EcoElectry.Unity.Survival
             if (inspection.Meter.GetContact(MeterProbe.Red).Cell == null)
                 DrawTag(preview.ProjectDock(1, picture) + new Vector2(12, 15), "V/Ω +", heldProbe == MeterProbe.Red ? Brass : Ink, 56);
 
-            var rail = new Rect(center.xMax + 11, center.y + 34, rightWidth - 25, center.height - 41);
+            float guideHeight = tutorialMode && !tutorialMounted ? 95 : 0;
+            var rail = new Rect(center.xMax + 11, center.y + 13 + guideHeight, rightWidth - 26, center.height - 22 - guideHeight);
             manualOpen = referenceSheet.Draw(rail, manualOpen, interactive);
 
             bool oldEnabled = GUI.enabled;
             GUI.enabled &= interactive;
-            if (GUI.Button(new Rect(instrument.x, instrument.yMax + 13, instrument.width, 29), "Guardar puntas", MaintenanceUi.ButtonStyle)) StoreProbes();
-            DrawMeterHint(new Rect(frame.x + 19, instrument.yMax + 48, leftWidth - 30, 42), inspection);
-            var handling = new Rect(center.x + 8, center.yMax - 25, center.width - 16, 24);
-            Paint(handling, new Color(.035f, .047f, .043f, .95f));
-            GUI.Label(handling, HandlingHint(inspection), centeredStyle);
+            if (InspectionButton(new Rect(instrument.x - 8, instrument.yMax + 12, instrument.width + 16, 37), "Guardar puntas")) StoreProbes();
+            DrawMeterHint(new Rect(frame.x + 19, instrument.yMax + 54, leftWidth - 30, 42), inspection);
 
-            float buttons = frame.yMax - 38;
-            if (GUI.Button(new Rect(center.x, buttons, 139, 25), "Restablecer vista", MaintenanceUi.ButtonStyle)) preview.ResetView();
-            if (GUI.Button(new Rect(frame.xMax - 309, buttons, 111, 25), "Cancelar · Esc", MaintenanceUi.ButtonStyle))
+            if (guideHeight > 0f)
+                DrawMountingAction(new Rect(rail.x, center.y + 13, rail.width, 85), inspection);
+            var handling = new Rect(center.x, center.yMax + 4, center.width, 24);
+            GUI.Label(handling, HandlingHint(inspection), inspectionHint);
+
+            float buttons = frame.yMax - 48;
+            if (InspectionButton(new Rect(center.x, buttons, 145, 37), "Centrar vista")) preview.ResetView();
+            if (InspectionButton(new Rect(frame.xMax - 307, buttons, 116, 37), "Cerrar  [Esc]"))
             {
                 CloseInspection();
                 GUI.enabled = oldEnabled;
                 return;
             }
             GUI.enabled &= !preview.IsMovingCell && CanConfirmTutorialMount(inspection);
-            Color oldButton = GUI.backgroundColor;
-            if (tutorialMode && !tutorialMounted && GUI.enabled) GUI.backgroundColor = Power;
-            if (GUI.Button(new Rect(frame.xMax - 191, buttons, 172, 25), "Confirmar montaje", MaintenanceUi.ButtonStyle)) ConfirmCompartment();
-            GUI.backgroundColor = oldButton;
+            if (InspectionButton(new Rect(frame.xMax - 181, buttons, 160, 37), "Confirmar montaje", true)) ConfirmCompartment();
             GUI.enabled = oldEnabled;
+        }
+
+        private void DrawMountingAction(Rect region, BatteryInspection inspection)
+        {
+            bool ready = CanConfirmTutorialMount(inspection);
+            int slot = inspection.Slots[0] == null ? 0 : 1;
+            BatteryCell reserve = null;
+            if (!ready && selectedCell == null)
+                foreach (BatteryCell cell in inspection.Tray)
+                    if (cell != null) { reserve = cell; break; }
+            string step = ready ? "3 · Guarda el montaje" : selectedCell == null ? "1 · Elige un repuesto" : "2 · Coloca la batería";
+            GUI.Label(new Rect(region.x, region.y, region.width, 24), step, inspectionHint);
+            if (ready || preview.IsMovingCell || heldProbe.HasValue || (selectedCell == null && reserve == null)) return;
+            Rect button = new(region.x, region.y + 29, region.width, 41);
+            if (selectedCell == null)
+            {
+                if (InspectionButton(button, "Tomar batería", true)) selectedCell = reserve;
+            }
+            else if (InspectionButton(button, $"Colocar en {(char)('A' + slot)}", true)) PlaceSelectedCell(slot);
         }
 
         private void DrawBatteryLabels(BatteryInspection inspection, Rect picture)

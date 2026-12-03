@@ -58,6 +58,7 @@ namespace EcoElectry.Editor.Levels
             BuildVideoBench(Group(scene, room, "Banco de trabajo y vídeo"), materials);
             BuildWorkshopStorage(Group(scene, room, "Almacenamiento y electricidad"), materials);
             BuildWorkshopLights(Group(scene, room, "Iluminación"), materials);
+            InstallWorkshopTraining(room);
         }
 
         private static void BuildWorkshopShell(Transform shell, WorkshopMaterials m)

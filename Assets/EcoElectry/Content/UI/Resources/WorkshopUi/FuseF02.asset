@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d16ce5bb77dc9114fa7e9bc86225d34f, type: 3}
+  m_Name: FuseF02
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Levels.WorkshopItemDefinition
+  itemId: fusible-f02
+  displayName: Fusible F-02
+  size: 0
+  stackLimit: 10
+  visual: {fileID: 2064072075450726810, guid: b26226db149214343b08c42f4422e7b5, type: 3}
