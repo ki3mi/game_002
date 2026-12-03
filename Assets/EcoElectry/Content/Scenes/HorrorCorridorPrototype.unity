@@ -893,6 +893,7 @@ GameObject:
   - component: {fileID: 164118135}
   - component: {fileID: 164118134}
   - component: {fileID: 4510000001}
+  - component: {fileID: 4510000002}
   m_Layer: 0
   m_Name: Explorador
   m_TagString: Untagged
@@ -14578,6 +14579,29 @@ MonoBehaviour:
   unlitTube: {fileID: 2100000, guid: c480ef28f1c416042bd6faa878eb3eb9, type: 2}
   apparitionPosition: {x: 7.55, y: 0.04, z: 12.2}
   introductionScene: Assets/EcoElectry/Content/Scenes/Level00-Introduction.unity
+--- !u!114 &4510000002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 164118133}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 80ffd2cd162ebd74ea0eccea685fb99d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.SurvivalScene
+  repairDefinition: {fileID: 0}
+  fuseSpare: {fileID: 0}
+  settings: {fileID: 11400000, guid: b66e231d4dfe49bd968b53853903ded5, type: 2}
+  view: {fileID: 2010504430}
+  previewMaterial: {fileID: 2100000, guid: 9f3cb21db77a8c4499c49d5070cbc3af, type: 2}
+  inspectionModels: {fileID: 11400000, guid: fedfebf97fc95142a3e602bbb436ae3d, type: 2}
+  pickups: []
+  continuationScene:
+  directEntrySupplyCut: 0
+  flashlightMode: 1
+  reach: 2.3
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

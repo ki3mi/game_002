@@ -105,7 +105,7 @@ namespace EcoElectry.Unity.Levels
                 if (age >= 3.2f) showing = false;
             }
 
-            if (explorer == null || explorer.IsImageMenuOpen) return;
+            if (explorer == null || explorer.IsImageMenuOpen || explorer.IsUsingSurvivalMenu) return;
             var keys = Keyboard.current;
             if (keys?.pKey.wasPressedThisFrame == true || (paused && keys?.escapeKey.wasPressedThisFrame == true))
                 SetPaused(!paused);
@@ -118,21 +118,21 @@ namespace EcoElectry.Unity.Levels
             if (guide == null || landing == null) return;
             Vector3 offset = landing.position - explorer.transform.position;
             if (offset.sqrMagnitude < 3.25f) routeVisible = false;
-            if (routeVisible && !paused && !explorer.IsImageMenuOpen)
+            if (routeVisible && !paused && !explorer.IsImageMenuOpen && !explorer.IsUsingSurvivalMenu)
                 guide.ShowMarker(view, landing.position + Vector3.up * .65f, $"Descanso de escalera · {Mathf.CeilToInt(offset.magnitude)} m");
             else guide.Hide();
         }
 
         private void OnGUI()
         {
-            if (explorer == null || explorer.IsImageMenuOpen) return;
+            if (explorer == null || explorer.IsImageMenuOpen || explorer.IsUsingSurvivalMenu) return;
             if (!paused)
             {
                 if (guide != null && Time.unscaledTime < hintUntil && !showing)
                 {
                     routeHint ??= new GUIStyle(GUI.skin.label) { fontSize = 17, alignment = TextAnchor.MiddleLeft };
                     routeHint.normal.textColor = Paper;
-                    ShadowLabel(new Rect(30, Screen.height - 64, 385, 37), "[H]  Marcar el descanso de escalera", routeHint);
+                    ShadowLabel(new Rect(30, Screen.height - 130, 385, 30), "[H]  Marcar el descanso de escalera", routeHint);
                 }
                 return;
             }

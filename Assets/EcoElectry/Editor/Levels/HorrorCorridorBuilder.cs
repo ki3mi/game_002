@@ -1,5 +1,6 @@
 using System;
 using EcoElectry.Unity.Player;
+using EcoElectry.Unity.Survival;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -157,6 +158,7 @@ namespace EcoElectry.Editor.Levels
             explorer.FindProperty("view").objectReferenceValue = camera;
             explorer.FindProperty("flashlight").objectReferenceValue = light;
             explorer.ApplyModifiedPropertiesWithoutUndo();
+            PortableFlashlightSetup.Configure(player, camera, SurvivalScene.FlashlightMode.Prologue);
             return camera;
         }
     }

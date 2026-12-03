@@ -49,10 +49,9 @@ namespace EcoElectry.Unity.Survival
         {
             BeginModel(true);
             workspace = Group("Mesa de inspección", stage.transform, Vector3.zero);
-            GameObject heldModel = InspectionModels.ClosedFlashlight;
-            Transform flashlight = Spawn(heldModel != null ? heldModel : assets.Flashlight, model);
+            Transform flashlight = Spawn(assets.HeldFlashlight, model);
             Transform openLid = assets.Flashlight.transform.Find("Tapa abierta");
-            flashlightLid = heldModel != null && openLid != null ? flashlight.Find(openLid.name) : null;
+            flashlightLid = openLid != null ? flashlight.Find(openLid.name) : null;
             if (flashlightLid != null)
             {
                 lidClosedRotation = flashlightLid.localRotation;

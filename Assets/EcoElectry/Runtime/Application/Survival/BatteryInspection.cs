@@ -10,7 +10,8 @@ namespace EcoElectry.Application.Survival
         private readonly BatteryCell[] tray;
         private readonly Dictionary<string, int> trayHomes = new(StringComparer.Ordinal);
 
-        internal BatteryInspection(BatteryCell first, BatteryCell second, IReadOnlyList<BatteryCell> inventory)
+        internal BatteryInspection(BatteryCell first, BatteryCell second, IReadOnlyList<BatteryCell> inventory,
+            bool allowSingleCell = false)
         {
             slots = new[] { first, second };
             tray = new BatteryCell[inventory.Count + FlashlightState.SlotCount];
@@ -24,7 +25,7 @@ namespace EcoElectry.Application.Survival
             Slots = Array.AsReadOnly(slots);
             Tray = Array.AsReadOnly(tray);
             ReserveCount = inventory.Count;
-            CanMeasure = first != null && second != null;
+            CanMeasure = allowSingleCell || first != null && second != null;
             Meter = new BatteryMeter(this);
         }
 

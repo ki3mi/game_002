@@ -168,7 +168,7 @@ namespace EcoElectry.Unity.Player
                 return;
             }
 
-            if (explorer.IsImageMenuOpen)
+            if (explorer.IsImageMenuOpen || explorer.IsUsingSurvivalMenu)
             {
                 guide.Hide();
                 return;

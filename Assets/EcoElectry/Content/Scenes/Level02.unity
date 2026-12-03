@@ -101451,6 +101451,7 @@ Transform:
   - {fileID: 886154245}
   - {fileID: 1470801962}
   - {fileID: 346562256}
+  - {fileID: 1444525643}
   m_Father: {fileID: 1897885324}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1042862803
@@ -121755,6 +121756,7 @@ GameObject:
   - component: {fileID: 1223317889}
   - component: {fileID: 1223317888}
   - component: {fileID: 1223317887}
+  - component: {fileID: 1223317890}
   m_Layer: 0
   m_Name: Explorador
   m_TagString: Untagged
@@ -121848,6 +121850,30 @@ CharacterController:
   m_SkinWidth: 0.025
   m_MinMoveDistance: 0
   m_Center: {x: 0, y: 0.925, z: 0}
+--- !u!114 &1223317890
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1223317885}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 80ffd2cd162ebd74ea0eccea685fb99d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.SurvivalScene
+  repairDefinition: {fileID: 0}
+  fuseSpare: {fileID: 0}
+  settings: {fileID: 11400000, guid: b66e231d4dfe49bd968b53853903ded5, type: 2}
+  view: {fileID: 1116408982}
+  previewMaterial: {fileID: 2100000, guid: 9f3cb21db77a8c4499c49d5070cbc3af, type: 2}
+  inspectionModels: {fileID: 11400000, guid: fedfebf97fc95142a3e602bbb436ae3d, type: 2}
+  pickups:
+  - {fileID: 1444525642}
+  continuationScene:
+  directEntrySupplyCut: 0
+  flashlightMode: 2
+  reach: 2.3
 --- !u!1 &1223433983
 GameObject:
   m_ObjectHideFlags: 0
@@ -141475,6 +141501,83 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1443738713}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1001 &1444525641
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 1042724922}
+    m_Modifications:
+    - target: {fileID: 3900000000, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_Name
+      value: "Bater\xEDa de repuesto \xB7 banco el\xE9ctrico"
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 8.14
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 5.3050003
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 37.08
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.98768836
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0.15643448
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3900000031, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+      propertyPath: pickupId
+      value: level02-banco-electrico
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+--- !u!114 &1444525642 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 3900000031, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+  m_PrefabInstance: {fileID: 1444525641}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 288fd376fb4d38949a933893028646cd, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.BatteryPickup
+--- !u!4 &1444525643 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3900000001, guid: 1eec16a9ae8d5eab8cc10a5f7208e640, type: 3}
+  m_PrefabInstance: {fileID: 1444525641}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1445262516
 GameObject:
   m_ObjectHideFlags: 0

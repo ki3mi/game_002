@@ -21,7 +21,7 @@ namespace EcoElectry.Unity.Survival
 
         private void OnGUI()
         {
-            if (!IsReady || externalMenu || (tutorialMode && !tutorialStarted) ||
+            if (!IsReady || externalMenu || explorer.IsImageMenuOpen || (tutorialMode && !tutorialStarted) ||
                 gameObject.scene != UnityEngine.SceneManagement.SceneManager.GetActiveScene()) return;
             PrepareStyles();
             if (session.IsDefeated || loading)
@@ -40,7 +40,7 @@ namespace EcoElectry.Unity.Survival
                 GUI.Label(new Rect(panel.x + 15, panel.y + 48, panel.width - 30, 53), inspectedPart, labelStyle);
                 if (GUI.Button(new Rect(panel.xMax - 106, panel.yMax - 31, 90, 24), "Esc · Salir", MaintenanceUi.ButtonStyle)) CloseInspection();
             }
-            if (!Inspecting || gameObject.scene.name != "Level01") DrawStatus();
+            if (!Inspecting) DrawStatus();
             if (paused) DrawPause();
         }
 
@@ -94,7 +94,7 @@ namespace EcoElectry.Unity.Survival
                 MaintenanceUi.ShadowLabel(new Rect(29, bottom - 35, 467, 27), task, labelStyle);
             }
 
-            if (session.ShowFear)
+            if (!tutorialMode && flashlightMode == FlashlightMode.Survival && session.ShowFear)
             {
                 float fear = (float)session.Fear;
                 MaintenanceUi.ShadowLabel(new Rect(Screen.width - 185, 24, 152, 29), $"Miedo {Mathf.RoundToInt(fear)} %", fearStyle);

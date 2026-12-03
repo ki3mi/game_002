@@ -13,7 +13,6 @@ namespace EcoElectry.Unity.Player
         [SerializeField, Tooltip("Modelo especial para esta instancia. Vacío usa el catálogo compartido.")]
         private GameObject bodyPrefab;
         [SerializeField] private Light flashlight;
-        [SerializeField] private bool usePhysicalFlashlight;
         [SerializeField] private string flashlightBinding = "<Keyboard>/f";
         [SerializeField] private bool flashlightStartsOn = true;
         [SerializeField, Range(0f, 1f)] private float flashlightFlickerDepth = 0.88f;
@@ -79,8 +78,9 @@ namespace EcoElectry.Unity.Player
         internal Ray AimRay => new(Eyes.position, Eyes.forward);
         internal bool CanChangePerspective => isActiveAndEnabled && presentation != null && view.isActiveAndEnabled;
         internal bool IsThirdPerson => thirdPerson;
+        internal bool IsUsingSurvivalMenu => survival?.BlocksExplorerInput == true;
         internal bool CanReach => isActiveAndEnabled && view != null && view.isActiveAndEnabled && Time.timeScale > 0f &&
-            Cursor.lockState == CursorLockMode.Locked && !IsImageMenuOpen && survival?.BlocksExplorerInput != true;
+            Cursor.lockState == CursorLockMode.Locked && !IsImageMenuOpen && !IsUsingSurvivalMenu;
         internal bool IsImageMenuOpen => brightness?.IsOpen == true;
 
         internal bool TryAimHit(Ray ray, float reach, QueryTriggerInteraction triggers, out RaycastHit bestHit)
@@ -491,17 +491,12 @@ namespace EcoElectry.Unity.Player
 
         internal void SetPracticeGrip(HandGripKind kind, Transform surface = null) => presentation?.SetPracticeGrip(kind, surface);
 
-        internal void ShowPracticeFlashlight(GameObject model) => ApplyHeldItem(model, true, true);
+        internal void ShowHeldItem(GameObject model) => presentation?.HoldItem(model, flashlight: false);
 
-        internal void ShowHeldItem(GameObject model, bool flashlight = false) =>
-            ApplyHeldItem(model, flashlight, flashlight && usePhysicalFlashlight);
-
-        private void ApplyHeldItem(GameObject model, bool flashlight, bool physical)
+        internal void EquipFlashlight(GameObject model)
         {
             if (presentation == null) return;
-            if (flashlight && model != null) model = InspectionModels.ClosedFlashlight ?? model;
-            presentation.HoldItem(model, flashlight, physical);
-            if (!physical) return;
+            presentation.HoldItem(model, flashlight: true);
             flashlightAimDistance = flashlightFarTime = 0f;
             Transform lens = presentation.LampEmitter;
             this.flashlight.transform.SetParent(lens != null ? lens : flashlightMount, false);

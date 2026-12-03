@@ -11,6 +11,8 @@ namespace EcoElectry.Unity.Survival
     [DisallowMultipleComponent, RequireComponent(typeof(HorrorCorridorExplorer))]
     public sealed partial class SurvivalScene : MonoBehaviour
     {
+        public enum FlashlightMode { Survival, Prologue, CampaignEquipment }
+
         [SerializeField] private SurvivalSettings settings = null;
         [SerializeField] private Camera view = null;
         [SerializeField] private Material previewMaterial = null;
@@ -18,6 +20,7 @@ namespace EcoElectry.Unity.Survival
         [SerializeField] private BatteryPickup[] pickups = System.Array.Empty<BatteryPickup>();
         [SerializeField] private string continuationScene = "";
         [SerializeField] private bool directEntrySupplyCut;
+        [SerializeField] private FlashlightMode flashlightMode;
         [SerializeField, Min(.1f)] private float reach = 2.3f;
 
         private HorrorCorridorExplorer explorer;
@@ -48,7 +51,7 @@ namespace EcoElectry.Unity.Survival
         private string inspectedPart;
         private string aimedPart;
 
-        internal bool IsReady => isActiveAndEnabled && session != null;
+        internal bool IsReady => isActiveAndEnabled && explorer != null && explorer.isActiveAndEnabled && session != null;
         internal bool BlocksExplorerInput => IsReady && (externalMenu || paused || loading || session.IsDefeated || Inspecting);
         internal Transform UncollectedFlashlight => !equipped && workshopFlashlight != null ? workshopFlashlight.transform : null;
         private bool Inspecting => session.IsInspecting || openCase != null || inspectedPart != null || repairView != RepairView.None;
@@ -93,7 +96,9 @@ namespace EcoElectry.Unity.Survival
                 return;
             }
 
-            session = SurvivalRun.Enter(settings, directEntrySupplyCut);
+            session = flashlightMode == FlashlightMode.Prologue
+                ? settings.CreateSession()
+                : SurvivalRun.Enter(settings, directEntrySupplyCut);
             PrepareRepair();
             fearRules = settings.CreateFearRules();
             foreach (BatteryPickup pickup in pickups)
@@ -103,7 +108,7 @@ namespace EcoElectry.Unity.Survival
         private void Start()
         {
             if (!IsReady) return;
-            if (equipped) explorer.ShowHeldItem(inspectionModels.Flashlight, flashlight: true);
+            if (equipped) explorer.EquipFlashlight(inspectionModels.HeldFlashlight);
             explorer.PresentBeam(equipped && session.HasBeam);
         }
 
@@ -141,12 +146,12 @@ namespace EcoElectry.Unity.Survival
 
         private void Update()
         {
-            if (externalMenu || (tutorialMode && !tutorialStarted) || loading || session.IsDefeated ||
+            if (!IsReady || externalMenu || (tutorialMode && !tutorialStarted) || loading || session.IsDefeated ||
                 explorer.IsImageMenuOpen || gameObject.scene != SceneManager.GetActiveScene())
                 return;
 
             var keyboard = Keyboard.current;
-            if (keyboard?.pKey.wasPressedThisFrame == true)
+            if (flashlightMode == FlashlightMode.Survival && keyboard?.pKey.wasPressedThisFrame == true)
             {
                 SetPaused(!paused);
                 return;
@@ -172,15 +177,16 @@ namespace EcoElectry.Unity.Survival
             if (!equipped || openCase != null || inspectedPart != null || repairView != RepairView.None ||
                 keyboard?.iKey.wasPressedThisFrame != true) return;
             if (session.IsInspecting) CloseInspection();
-            else if (session.BeginInspection()) ShowCompartment();
+            else if (session.BeginInspection(allowSingleCell: flashlightMode != FlashlightMode.Survival)) ShowCompartment();
             else Notify("Busca una batería de repuesto.");
         }
 
         private void LateUpdate()
         {
-            if (gameObject.scene != SceneManager.GetActiveScene()) return;
-            if (!tutorialMode)
-                session.Advance(Time.deltaTime, settings.SecondsPerBattery, fearRules, paused || loading);
+            if (!IsReady || gameObject.scene != SceneManager.GetActiveScene()) return;
+            if (!tutorialMode || session.IsInspecting)
+                session.Advance(Time.deltaTime, settings.SecondsPerBattery, fearRules, paused || loading,
+                    trackFear: !tutorialMode && flashlightMode == FlashlightMode.Survival);
             explorer.PresentBeam(equipped && session.HasBeam);
             aimedBattery = null;
             aimedCase = null;
@@ -234,18 +240,7 @@ namespace EcoElectry.Unity.Survival
             }
             else if (aimedFlashlight)
             {
-                explorer.InteractWithHand(() =>
-                {
-                    if (equipped || workshopFlashlight == null || !workshopFlashlight.activeInHierarchy ||
-                        Vector3.Distance(explorer.Eyes.position, workshopFlashlight.transform.position) > reach + .3f) return;
-                    equipped = true;
-                    explorer.ShowHeldItem(inspectionModels.Flashlight, flashlight: true);
-                    GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
-                    workshopFlashlight.SetActive(false);
-                    session.TryCollect(new BatteryCell("level00/linterna/repuesto", 1.0));
-                    openFlashlightAt = Time.time + .32f;
-                    Notify("Linterna equipada. F para encenderla · I para revisar las baterías.");
-                });
+                explorer.InteractWithHand(EquipWorkshopFlashlight);
             }
             else if (!equipped) return;
             else if (aimedBattery != null && aimedBattery.Available)
@@ -282,6 +277,18 @@ namespace EcoElectry.Unity.Survival
 
         private bool CanUse(Component item) => item != null && item.gameObject.activeInHierarchy &&
             Vector3.Distance(explorer.Eyes.position, item.transform.position) <= reach + .35f;
+
+        private void EquipWorkshopFlashlight()
+        {
+            if (equipped || workshopFlashlight == null || !CanUse(workshopFlashlight.transform)) return;
+            equipped = true;
+            explorer.EquipFlashlight(inspectionModels.HeldFlashlight);
+            GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
+            workshopFlashlight.SetActive(false);
+            session.TryCollect(new BatteryCell("level00/linterna/repuesto", 1.0));
+            openFlashlightAt = Time.time + .32f;
+            Notify("Linterna equipada. F para encenderla · I para revisar las baterías.");
+        }
 
         private InspectionPreview GetPreview() => preview ??= new InspectionPreview(previewMaterial, inspectionModels);
 

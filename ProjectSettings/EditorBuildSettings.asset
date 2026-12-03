@@ -18,7 +18,7 @@ EditorBuildSettings:
     path: Assets/EcoElectry/Content/Scenes/Level01.unity
     guid: fa8d77fba17ecb744af27c6c1d0574a5
   - enabled: 1
-    path: Assets/EcoElectry/Content/Scenes/FlashlightFearTest.unity
+    path: Assets/EcoElectry/Content/Scenes/Development/FlashlightFearTest.unity
     guid: 69b56f692b1f501885fca4b5760a845e
   - enabled: 1
     path: Assets/EcoElectry/Content/Scenes/Level02.unity

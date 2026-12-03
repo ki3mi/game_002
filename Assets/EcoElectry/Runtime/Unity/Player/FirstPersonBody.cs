@@ -339,7 +339,7 @@ namespace EcoElectry.Unity.Player
             carryFrame = Time.frameCount;
         }
 
-        internal void HoldItem(GameObject source, bool flashlight, bool physicalFlashlight)
+        internal void HoldItem(GameObject source, bool flashlight)
         {
             Transform socket = flashlight ? flashlightSocket : carrySocket;
             GameObject old = flashlight ? lamp : carried;
@@ -348,7 +348,6 @@ namespace EcoElectry.Unity.Player
             if (flashlight)
             {
                 lamp = visual;
-                if (!physicalFlashlight) return;
                 LampEmitter = null;
                 hasLampClearance = false;
                 lampRetraction = lampReleaseTime = lampRecoveryTime = 0f;

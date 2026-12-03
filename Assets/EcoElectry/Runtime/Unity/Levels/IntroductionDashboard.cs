@@ -28,7 +28,7 @@ namespace EcoElectry.Unity.Levels
                 new Color32(9, 31, 31, 245));
             screen.anchorMin = screen.anchorMax = new Vector2(0.5f, 0.5f);
             screen.localScale = Vector3.one * 0.001f;
-            screen.anchoredPosition3D = new Vector3(-0.056f, -0.006f, -0.010f);
+            screen.anchoredPosition3D = new Vector3(-0.056f, -0.022f, -0.010f);
 
             var mint = new Color32(168, 255, 225, 255);
             IntroductionDrivingCall.Plate(screen, "Luz", 2, 4, 2, 53, mint);

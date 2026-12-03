@@ -63,10 +63,11 @@ namespace EcoElectry.Application.Survival
             return true;
         }
 
-        public bool BeginInspection()
+        public bool BeginInspection(bool allowSingleCell = false)
         {
-            if (IsDefeated || (Inventory.Count == 0 && (GetSlot(0) == null || GetSlot(1) == null))) return false;
-            Inspection ??= new BatteryInspection(GetSlot(0), GetSlot(1), Inventory);
+            if (IsDefeated || (!allowSingleCell && Inventory.Count == 0 && (GetSlot(0) == null || GetSlot(1) == null)))
+                return false;
+            Inspection ??= new BatteryInspection(GetSlot(0), GetSlot(1), Inventory, allowSingleCell);
             return true;
         }
 
@@ -100,7 +101,7 @@ namespace EcoElectry.Application.Survival
             return true;
         }
 
-        public void Advance(double seconds, double secondsPerCell, FearRules rules, bool paused = false)
+        public void Advance(double seconds, double secondsPerCell, FearRules rules, bool paused = false, bool trackFear = true)
         {
             if (paused || IsDefeated || seconds == 0) return;
             if (!(seconds > 0) || double.IsInfinity(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
@@ -108,16 +109,18 @@ namespace EcoElectry.Application.Survival
             if (rules == null) throw new ArgumentNullException(nameof(rules));
 
             double lit = IsInspecting ? 0 : flashlight.Advance(seconds, secondsPerCell);
-            fear.Advance(lit, true, rules);
-            if (!fear.Advance(seconds - lit, false, rules))
+            if (trackFear)
             {
-                Inspection?.Meter.Advance(seconds, MeasureSlot);
-                return;
+                fear.Advance(lit, true, rules);
+                if (fear.Advance(seconds - lit, false, rules))
+                {
+                    Inspection = null;
+                    IsDefeated = true;
+                    Fainted?.Invoke();
+                    return;
+                }
             }
-
-            Inspection = null;
-            IsDefeated = true;
-            Fainted?.Invoke();
+            Inspection?.Meter.Advance(seconds, MeasureSlot);
         }
 
         private void Remember(BatteryCell cell)

@@ -1,5 +1,6 @@
 using System;
 using EcoElectry.Unity.Player;
+using EcoElectry.Unity.Survival;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -232,6 +233,8 @@ namespace EcoElectry.Editor.Levels
             explorer.FindProperty("brightnessPreferenceKey").stringValue = "EcoElectry.Level02.Brightness";
             explorer.FindProperty("grainPreferenceKey").stringValue = "EcoElectry.Level02.FilmGrain";
             explorer.ApplyModifiedPropertiesWithoutUndo();
+            BatteryPickup spare = PortableFlashlightSetup.PlaceLevel02Spare(electricalRoomGroup, YFloor2);
+            PortableFlashlightSetup.Configure(player, camera, SurvivalScene.FlashlightMode.CampaignEquipment, spare);
 
             var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(ProfilePath);
             HorrorCorridorImage.Build(camera, profile);

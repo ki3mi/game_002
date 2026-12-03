@@ -90,6 +90,28 @@ namespace EcoElectry.Tests.EditMode
         }
 
         [Test]
+        public void PortableFlashlightMetersOneCellAndDrainsWithoutAccumulatingFear()
+        {
+            var session = NewRun();
+            Assert.That(session.BeginInspection(allowSingleCell: true), Is.True);
+            var meter = session.Inspection.Meter;
+            meter.SetMode(MeterMode.DirectVoltage);
+            Assert.That(meter.TryContact(MeterProbe.Black, session.GetSlot(0), BatteryTerminal.Negative), Is.True);
+            Assert.That(meter.TryContact(MeterProbe.Red, session.GetSlot(0), BatteryTerminal.Positive), Is.True);
+
+            session.Advance(BatteryMeter.StabilizationSeconds, 10, Rules, trackFear: false);
+            Assert.That(meter.Display, Is.EqualTo(MeterDisplay.Voltage));
+            Assert.That(meter.DisplayVoltage, Is.EqualTo(1.60).Within(1e-9));
+            Assert.That(session.TotalCharge, Is.EqualTo(1));
+            session.CancelInspection();
+
+            session.Advance(60, 10, Rules, trackFear: false);
+            Assert.That(session.TotalCharge, Is.Zero);
+            Assert.That(session.Fear, Is.Zero);
+            Assert.That(session.IsDefeated, Is.False);
+        }
+
+        [Test]
         public void ReplacementKeepsOtherCellAndNeverResurrectsADiscardedBattery()
         {
             var session = NewRun();

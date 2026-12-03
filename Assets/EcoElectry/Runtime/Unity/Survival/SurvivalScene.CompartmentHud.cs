@@ -65,8 +65,7 @@ namespace EcoElectry.Unity.Survival
             if (GUI.Button(new Rect(instrument.x, instrument.yMax + 13, instrument.width, 29), "Guardar puntas", MaintenanceUi.ButtonStyle)) StoreProbes();
             DrawMeterHint(new Rect(frame.x + 19, instrument.yMax + 48, leftWidth - 30, 42), inspection);
             var handling = new Rect(center.x + 8, center.yMax - 25, center.width - 16, 24);
-            if (gameObject.scene.name == "Level01")
-                Paint(handling, new Color(.035f, .047f, .043f, .95f));
+            Paint(handling, new Color(.035f, .047f, .043f, .95f));
             GUI.Label(handling, HandlingHint(inspection), centeredStyle);
 
             float buttons = frame.yMax - 38;

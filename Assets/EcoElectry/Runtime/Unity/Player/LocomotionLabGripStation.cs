@@ -110,8 +110,8 @@ namespace EcoElectry.Unity.Player
             HandGripKind grip = Samples[index].Grip;
             if (grip == HandGripKind.Flashlight)
             {
-                if (InspectionModels.ClosedFlashlight == null) return false;
-                explorer.ShowPracticeFlashlight(InspectionModels.ClosedFlashlight);
+                if (models?.HeldFlashlight == null) return false;
+                explorer.EquipFlashlight(models.HeldFlashlight);
                 explorer.PresentBeam(true);
                 sample.gameObject.SetActive(false);
             }
@@ -133,7 +133,7 @@ namespace EcoElectry.Unity.Player
             if (Samples[index].Grip == HandGripKind.Flashlight)
             {
                 explorer.PresentBeam(false);
-                explorer.ShowPracticeFlashlight(null);
+                explorer.EquipFlashlight(null);
             }
             explorer.SetPracticeGrip(HandGripKind.None);
             holding = false;
@@ -175,9 +175,9 @@ namespace EcoElectry.Unity.Player
             switch (grip)
             {
                 case HandGripKind.Flashlight:
-                    if (InspectionModels.ClosedFlashlight != null)
+                    if (models?.HeldFlashlight != null)
                     {
-                        Transform lamp = Object.Instantiate(InspectionModels.ClosedFlashlight, root, false).transform;
+                        Transform lamp = Object.Instantiate(models.HeldFlashlight, root, false).transform;
                         lamp.localRotation = Quaternion.Euler(0f, 90f, 0f);
                         lamp.localScale = Vector3.one * .105f;
                     }
