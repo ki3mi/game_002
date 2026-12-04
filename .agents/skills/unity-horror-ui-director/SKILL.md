@@ -1,6 +1,6 @@
 ---
 name: unity-horror-ui-director
-description: Dirige, diseña, implementa y revisa UI/UX del juego Unity de este proyecto. Úsala para HUD, tutoriales, diálogo, inventario y visores, menús, documentos, transiciones y acontecimientos audiovisuales de la interfaz.
+description: Dirige, diseña, implementa y revisa UI/UX del juego Unity de este proyecto. Úsala para HUD, mapas de niveles, tutoriales, diálogo, inventario y visores, menús, documentos, transiciones y acontecimientos audiovisuales de la interfaz.
 ---
 
 # Dirección de UI/UX en Unity
@@ -13,6 +13,7 @@ Construye familiaridad y calma en el colegio rural. Deja que un acontecimiento i
 - Lee [Sistema de diseño y componentes](references/sistema-diseno.md) para HUD, controles, diálogo, tutorial e inspección.
 - Lee [Menús, movimiento y sonido](references/menus-movimiento-audio.md) para escenas ambientales, acontecimientos sobrenaturales, microinteracciones y audio.
 - Lee [Implementación y revisión](references/implementacion.md) para elegir herramientas, reutilizar la UI vigente y verificar el resultado.
+- Lee [Mapas de nivel y validación](references/mapas-de-nivel.md) al crear, adaptar o corregir el mapa de un nivel.
 
 ## Antes de modificar una interfaz
 

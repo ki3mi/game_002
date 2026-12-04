@@ -13,7 +13,7 @@ namespace EcoElectry.Unity.Levels
             public string Label { get; }
             public WorkshopItemSize Size { get; }
             public int Quantity { get; internal set; }
-            public GameObject Visual { get; }
+            public GameObject Visual { get; internal set; }
             internal int PerSlot { get; }
             internal Action Equip { get; set; }
 
@@ -32,6 +32,13 @@ namespace EcoElectry.Unity.Levels
         private readonly Dictionary<string, Item> items = new(StringComparer.Ordinal);
         public IEnumerable<Item> Items => items.Values;
         internal int Count(string id) => items.TryGetValue(id, out Item item) ? item.Quantity : 0;
+
+        internal void TrySetFieldVisual(string id, GameObject visual, Action equip)
+        {
+            if (visual == null || !items.TryGetValue(id,out Item item)) return;
+            item.Visual = visual;
+            item.Equip = equip;
+        }
         public int Capacity(WorkshopItemSize size) => size == WorkshopItemSize.Pocket ? 6 : size == WorkshopItemSize.Sleeve ? 4 : 6;
         public int Used(WorkshopItemSize size) => items.Values.Where(entry => entry.Size == size)
             .Sum(entry => Slots(entry.Quantity, entry.PerSlot));

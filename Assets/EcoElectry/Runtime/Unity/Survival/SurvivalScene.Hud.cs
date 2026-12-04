@@ -33,13 +33,12 @@ namespace EcoElectry.Unity.Survival
             if (session.IsInspecting) DrawCompartmentInspection();
             else if (openCase != null) DrawCaseInspection();
             else if (repairView != RepairView.None) DrawRepair();
-            else if (inspectedPart != null)
+            else if (!string.IsNullOrEmpty(inspectedPart))
             {
-                Rect panel = ModalRect(138);
-                Paint(panel, Surface);
-                GUI.Label(new Rect(panel.x + 15, panel.y + 9, panel.width - 30, 32), "Repuestos del taller", titleStyle);
-                GUI.Label(new Rect(panel.x + 15, panel.y + 48, panel.width - 30, 53), inspectedPart, labelStyle);
-                if (GUI.Button(new Rect(panel.xMax - 106, panel.yMax - 31, 90, 24), "Esc · Salir", MaintenanceUi.ButtonStyle)) CloseInspection();
+                Rect panel = ModalRect(190);
+                DrawInspectionFrame(panel,"Repuestos del taller");
+                GUI.Label(new Rect(panel.x + 23,panel.y + 73,panel.width - 46,63),inspectedPart,inspectionText);
+                if (InspectionButton(new Rect(panel.xMax - 140,panel.yMax - 46,117,34),"Cerrar  [Esc]")) CloseInspection();
             }
             if (!Inspecting) DrawStatus();
             if (paused) DrawPause();
@@ -50,7 +49,7 @@ namespace EcoElectry.Unity.Survival
             if (titleStyle != null && titleStyle.fontSize == 29) return;
             titleStyle = new GUIStyle(GUI.skin.label) { font = MaintenanceUi.PrintFont, fontSize = 29, alignment = TextAnchor.MiddleLeft };
             titleStyle.normal.textColor = Ink;
-            labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true };
+            labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true, richText = true };
             labelStyle.normal.textColor = Ink;
             noteStyle = new GUIStyle(labelStyle) { fontSize = 12 };
             noteStyle.normal.textColor = Muted;
@@ -102,11 +101,11 @@ namespace EcoElectry.Unity.Survival
             if (repair != null && corridorMaintenance == null)
             {
                 MaintenanceUi.ShadowLabel(new Rect(29, bottom - 31, 355, 25),
-                    repair.Completed ? "[J]  Caja de fusibles reparada" : "[J]  Caja de fusibles", labelStyle);
+                    MaintenanceUi.FormatKeyHints(repair.Completed ? "[J]  Caja de fusibles reparada" : "[J]  Caja de fusibles"), labelStyle);
             }
             string prompt = aimedRepair != null ? RepairPrompt(aimedRepair.Type) :
                 aimedBattery != null && aimedBattery.Available ? "E  Recoger batería" :
-                aimedCase != null ? "E  Inspeccionar caja" : aimedPart != null ? "E  Inspeccionar repuesto" : null;
+                aimedCase != null ? "E  Inspeccionar caja" : !string.IsNullOrEmpty(aimedPart) ? "E  Inspeccionar repuesto" : null;
             if (prompt == null) return;
             DrawAction(prompt);
         }
@@ -130,9 +129,9 @@ namespace EcoElectry.Unity.Survival
                 Paint(new Rect(battery.x + 2, battery.y + 2, (battery.width - 4) * amount, battery.height - 4), Power);
                 Paint(new Rect(battery.xMax, battery.y + 3, 2, 4), Muted);
             }
-            MaintenanceUi.ShadowLabel(new Rect(margin, bottom + 56, 260, 25),
+            MaintenanceUi.ShadowLabel(new Rect(margin, bottom + 56, 260, 25),MaintenanceUi.FormatKeyHints(
                 tutorialMode || fieldEquipment != null ? "[F] Luz    [I] Estuche" :
-                    $"[F] Luz    [I] Repuestos ({session.Inventory.Count})", labelStyle);
+                    $"[F] Luz    [I] Repuestos ({session.Inventory.Count})"), labelStyle);
         }
 
         private void DrawAction(string prompt)
@@ -199,7 +198,7 @@ namespace EcoElectry.Unity.Survival
         private void DrawInspectionFrame(Rect frame, string title)
         {
             Paint(new Rect(0, 0, Screen.width, Screen.height), new Color(.02f, .028f, .040f, .36f));
-            MultimeterFace.Round(frame, new Color32(23, 28, 36, 173), 16);
+            MaintenanceUi.DrawCaseSurface(frame);
             GUI.Label(new Rect(frame.x + 23, frame.y + 9, frame.width - 46, 46), title, titleStyle);
             Paint(new Rect(frame.x + 23, frame.y + 60, frame.width - 46, 1), Rule);
             Paint(new Rect(frame.x + 23, frame.y + 60, 61, 2), Power);
@@ -208,13 +207,15 @@ namespace EcoElectry.Unity.Survival
         private bool InspectionButton(Rect rect, string text, bool primary = false)
         {
             bool hover = GUI.enabled && rect.Contains(Event.current.mousePosition);
-            Color fill = primary ? Power : new Color32(88, 95, 106, 120);
+            Color fill = primary ? Power : MaintenanceUi.CaseTray;
             if (!GUI.enabled) fill = new Color32(54, 60, 70, 88);
             else if (hover) fill = Color.Lerp(fill, Ink, .19f);
             MultimeterFace.Round(rect, fill, 6);
+            if (!primary) Paint(new Rect(rect.x + 8,rect.yMax - 2,rect.width - 16,1),MaintenanceUi.CaseSeam);
             inspectionButton.normal.textColor = inspectionButton.hover.textColor =
                 inspectionButton.active.textColor = !GUI.enabled ? Muted : primary ? MaintenanceUi.Charcoal : Ink;
-            return GUI.Button(rect, text, inspectionButton);
+            inspectionButton.richText = !primary;
+            return GUI.Button(rect,primary ? text : MaintenanceUi.FormatKeyHints(text),inspectionButton);
         }
 
         private void DrawPause()

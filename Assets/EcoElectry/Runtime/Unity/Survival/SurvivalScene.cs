@@ -65,6 +65,10 @@ namespace EcoElectry.Unity.Survival
         internal bool StoreFieldTube(GameObject model) => fieldEquipment?.StoreFieldTube(model) == true;
         internal bool UseFieldTube() => fieldEquipment?.UseFieldTube() == true;
         internal void StowFieldTool() => fieldEquipment?.StowFieldTool();
+        internal void RestoreFieldToolVisual() => fieldEquipment?.RestoreFieldToolVisual();
+        internal bool HasFieldTool(Levels.WorkshopItemDefinition item) => fieldEquipment?.HasFieldTool(item) == true;
+        internal bool CollectFieldTool(Levels.WorkshopInventoryPickup item) => fieldEquipment?.CollectFieldTool(item) == true;
+        internal void RetainFieldEquipment() => fieldEquipment?.RetainEquipment(force: true);
         internal GameObject WorkshopFlashlightModel => inspectionModels?.HeldFlashlight;
         internal GameObject WorkshopCellModel => inspectionModels?.Cell;
         internal void SetWorkshopCameraEquipped(bool value) => workshopCameraEquipped = value;
@@ -77,7 +81,7 @@ namespace EcoElectry.Unity.Survival
         internal bool CollectedDepartureBattery =>
             session?.HasCollected($"{gameObject.scene.path}/level00-taller-caja-bateria") == true;
         internal bool ClosedWorkshopInspectionThisFrame => closedWorkshopInspectionAt == Time.frameCount;
-        private bool Inspecting => session.IsInspecting || openCase != null || inspectedPart != null || repairView != RepairView.None;
+        private bool Inspecting => session.IsInspecting || openCase != null || !string.IsNullOrEmpty(inspectedPart) || repairView != RepairView.None;
 
         internal void ConfigureTutorial(SurvivalSettings configuration, Camera camera, Material material,
             InspectionModels models, GameObject flashlightObject)
@@ -160,6 +164,15 @@ namespace EcoElectry.Unity.Survival
             tutorialLightTried = true;
         }
 
+        internal void PrepareFieldSupplies()
+        {
+            RestoreWorkshopFlashlight(true,true);
+            SkipWorkshopFlashlight();
+            if (session.RequestedOn) session.ToggleFlashlight();
+            if (session.Inventory.Count == 0) session.TryCollect(new BatteryCell("level00/tutorial/reserva",1));
+            if (session.WorkshopFuseCount < 3) session.AddWorkshopFuses(3 - session.WorkshopFuseCount);
+        }
+
         private void OnEnable()
         {
             if (session != null) session.Fainted += OnFainted;
@@ -183,6 +196,7 @@ namespace EcoElectry.Unity.Survival
         {
             fieldEquipment?.RetainEquipment();
             preview?.Dispose();
+            fuseTools?.Dispose();
             if (continuityClip != null) Destroy(continuityClip);
         }
 
@@ -227,7 +241,8 @@ namespace EcoElectry.Unity.Survival
                 return;
             }
 
-            if (repair != null && keyboard?.jKey.wasPressedThisFrame == true && !session.IsInspecting && openCase == null)
+            if (repair != null && (corridorMaintenance == null || repairView != RepairView.None) &&
+                keyboard?.jKey.wasPressedThisFrame == true && !session.IsInspecting && openCase == null)
             {
                 if (repairView == RepairView.None) ShowRepairView(RepairView.Journal);
                 else if (repairView is RepairView.Journal or RepairView.Inventory) CloseInspection();
@@ -236,7 +251,7 @@ namespace EcoElectry.Unity.Survival
             }
 
             if ((tutorialMode || fieldEquipment != null) && !session.IsInspecting) return;
-            if (!equipped || openCase != null || inspectedPart != null || repairView != RepairView.None ||
+            if (!equipped || openCase != null || !string.IsNullOrEmpty(inspectedPart) || repairView != RepairView.None ||
                 keyboard?.iKey.wasPressedThisFrame != true) return;
             if (session.IsInspecting)
             {
@@ -286,7 +301,7 @@ namespace EcoElectry.Unity.Survival
             if (tutorialMode && equipped) aimedPart = hit.collider.GetComponentInParent<WorkshopInspection>()?.Description;
             bool repairTarget = aimedRepair != null && aimedRepair.Definition == repairDefinition && repair != null;
             if (repairTarget || aimedFlashlight || equipped &&
-                (aimedBattery != null && aimedBattery.Available || aimedCase != null || aimedPart != null))
+                (aimedBattery != null && aimedBattery.Available || aimedCase != null || !string.IsNullOrEmpty(aimedPart)))
                 explorer.FocusHand(hit.transform, hit.point);
             if (Keyboard.current?.eKey.wasPressedThisFrame != true) return;
             if (repairTarget)
@@ -324,7 +339,7 @@ namespace EcoElectry.Unity.Survival
                     HorrorCorridorExplorer.SetCursorLocked(false);
                 });
             }
-            else if (aimedPart != null)
+            else if (!string.IsNullOrEmpty(aimedPart))
             {
                 string description = aimedPart;
                 explorer.InteractWithHand(() =>

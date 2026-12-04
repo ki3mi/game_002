@@ -23,6 +23,8 @@ namespace EcoElectry.Unity.Player
         private static readonly int Scare = Shader.PropertyToID("_ScareInterference");
         private static readonly int Specks = Shader.PropertyToID("_DarkSpecks");
         private static readonly int Snow = Shader.PropertyToID("_TelevisionSnow");
+        private static readonly int SnowBlend = Shader.PropertyToID("_TelevisionSnowBlend");
+        private static readonly int PowerOff = Shader.PropertyToID("_TelevisionPowerOff");
         private Camera targetCamera;
         private UniversalAdditionalCameraData cameraData;
         private Material material;
@@ -36,7 +38,10 @@ namespace EcoElectry.Unity.Player
         internal float GrainInterference { get; set; }
         internal float ScareInterference { get; set; }
         internal float DarkSpecks { get; set; }
+        internal float TrackingLoss { get; set; }
         internal float TelevisionSnow { get; set; }
+        internal float TelevisionSnowBlend { get; set; } = 1f;
+        internal float TelevisionPowerOff { get; set; }
 
         internal void ConfigureExternal(Shader shader)
         {
@@ -77,15 +82,26 @@ namespace EcoElectry.Unity.Player
             if (camera != targetCamera) return;
             float now = Time.time;
             Vector3 glitch = GlitchAt(now);
+            if (TrackingLoss > 0f)
+            {
+                float tear = Mathf.Repeat(now * 7.8f,.8f) + .1f;
+                float offset = Mathf.Sin(now * 47f) < 0f ? -.015f : .015f;
+                glitch = new Vector3(tear,offset * TrackingLoss,0f);
+            }
             float dimming = flickerDepth * flicker.Sample(now);
-            if (glitch.y == 0f && dimming == 0f && GrainInterference == 0f && ScareInterference == 0f && TelevisionSnow == 0f) return;
+            if (glitch.y == 0f && dimming == 0f && GrainInterference == 0f &&
+                ScareInterference == 0f && TelevisionSnow == 0f && TelevisionPowerOff == 0f) return;
 
             if (ScareInterference > 0f) dimming *= .25f;
             material.SetVector(Signal, new Vector4(glitch.x, glitch.y, glitch.z, dimming));
-            material.SetFloat(Grain, ScareInterference > 0f ? Mathf.Min(GrainInterference, .22f) : GrainInterference);
+            float grain = ScareInterference > 0f && TrackingLoss == 0f
+                ? Mathf.Min(GrainInterference,.22f) : GrainInterference;
+            material.SetFloat(Grain, grain);
             material.SetFloat(Scare, ScareInterference);
             material.SetFloat(Specks, DarkSpecks);
             material.SetFloat(Snow, TelevisionSnow);
+            material.SetFloat(SnowBlend, TelevisionSnowBlend);
+            material.SetFloat(PowerOff, TelevisionPowerOff);
             cameraData.scriptableRenderer.EnqueuePass(pass);
         }
 

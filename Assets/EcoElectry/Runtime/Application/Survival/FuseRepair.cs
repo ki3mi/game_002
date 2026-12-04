@@ -56,7 +56,9 @@ namespace EcoElectry.Application.Survival
         public bool IsFastened(int screw) => fastened[screw];
         public bool Completed { get; private set; }
         public bool ClueRead { get; private set; }
+        public bool WorldSpareAvailable => !worldSpareCollected;
         public FuseMeter Meter { get; }
+        private bool worldSpareCollected;
 
         public bool TryGetReading(int index, out bool conducts) => readings.TryGetValue(Cartridges[index].Id, out conducts);
 
@@ -135,14 +137,25 @@ namespace EcoElectry.Application.Survival
 
         public bool TryCollectSpare()
         {
-            if (!ClueRead || positions[SlotCount] != FusePosition.World) return false;
+            if (!ClueRead || !WorldSpareAvailable || positions[SlotCount] != FusePosition.World) return false;
+            worldSpareCollected = true;
             positions[SlotCount] = FusePosition.Inventory;
+            return true;
+        }
+
+        public bool TryStoreWorkshopSpare()
+        {
+            if (!WorldSpareAvailable) return false;
+            worldSpareCollected = true;
+            session.AddWorkshopFuses(1);
             return true;
         }
 
         public bool TryUseWorkshopFuse()
         {
-            if (!ClueRead || positions[SlotCount] != FusePosition.World || Spare.Reference != "F-02" ||
+            int diagnosed = DiagnosedOpen;
+            if (!SupplyCut || CoverOn || Completed || diagnosed < 0 ||
+                positions[SlotCount] != FusePosition.World || Spare.Reference != Cartridges[diagnosed].Reference ||
                 !session.ConsumeWorkshopFuse()) return false;
             positions[SlotCount] = FusePosition.Inventory;
             return true;

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using EcoElectry.Unity.Bootstrap;
 using UnityEngine;
@@ -13,25 +12,19 @@ using Object = UnityEngine.Object;
 
 namespace EcoElectry.Unity.Levels
 {
-    internal sealed class WorkshopToolCase
+    internal sealed partial class WorkshopToolCase
     {
-        private static readonly Color Rim = new Color32(172, 174, 168, 112);
-        private static readonly Color Shell = new Color32(26, 32, 39, 165);
-        private static readonly Color Lining = new Color32(20, 24, 30, 205);
-        private static readonly Color Tray = new Color32(89, 98, 110, 51);
-        private static readonly Color Seam = new Color32(200, 200, 184, 67);
+        private static readonly Color Rim = MaintenanceUi.CaseRim;
+        private static readonly Color Shell = MaintenanceUi.CaseShell;
+        private static readonly Color Lining = MaintenanceUi.CaseLining;
+        private static readonly Color Tray = MaintenanceUi.CaseTray;
+        private static readonly Color Seam = MaintenanceUi.CaseSeam;
         private static readonly Color Paper = MaintenanceUi.Paper;
         private static readonly Color Brass = MaintenanceUi.Brass;
         private static readonly Color Muted = MaintenanceUi.Muted;
 
         private readonly WorkshopTraining owner;
-        private readonly RectTransform root, pockets, detail, caseBody, album;
-        private readonly Button albumButton, albumBack, previousPhoto, nextPhoto;
-        private readonly RawImage photograph;
-        private readonly Text photoCaption, albumMessage;
-        private string[] evidence = Array.Empty<string>();
-        private Texture2D photoTexture;
-        private int photoIndex;
+        private readonly RectTransform root, pockets, detail, caseBody;
         private readonly Button close, equip, inspect;
         private readonly Text equipLabel, name, status, help;
         private readonly RawImage modelView;
@@ -52,9 +45,9 @@ namespace EcoElectry.Unity.Levels
             Cut(caseBody, 0, 0, 1356, 700, 25, Shell);
             Cut(caseBody, 0, 0, 1356, 700, 25, Rim, 1.7f);
 
-            Label(caseBody, "Estuche de mantenimiento", 44, 617, 813, 56, 49, Paper, print: true);
+            Label(caseBody, "Estuche de mantenimiento", 44, 617, 584, 56, 45, Paper, print: true);
             close = Control(caseBody, "Cerrar  [I / Esc]", 1126, 619, 183, 49, false, () => owner.SetInventory(false));
-            albumButton = Control(caseBody,"Álbum de evidencias",865,619,245,49,false,ShowAlbum);
+            BuildDocuments();
             Area(caseBody, "Refuerzo de la bisagra", 38, 603, 1280, 2, Seam);
             Area(caseBody, "Marca izquierda", 97, 601, 93, 3, Brass);
 
@@ -83,21 +76,6 @@ namespace EcoElectry.Unity.Levels
             equipLabel = equip.GetComponentInChildren<Text>();
             inspect = Control(detail, "Abrir compartimento", 220, 10, 218, 53, false, owner.OpenFlashlight);
 
-            album = MaintenanceUi.Rect(root,"Álbum de evidencias",new Vector2(.5f,.5f),-590,-353,1180,706);
-            Cut(album,0,0,1180,706,18,Shell);
-            Cut(album,0,0,1180,706,18,Rim,1.7f);
-            Area(album,"Costura del lomo",45,22,1,655,Seam);
-            Label(album,"Álbum de evidencias",76,625,740,60,45,Paper,print:true);
-            albumBack = Control(album,"Volver al estuche",913,630,220,45,false,() => CloseAlbum());
-            Area(album,"Montura fotográfica",82,116,1044,482,new Color32(11,15,22,206));
-            photograph = Place(album,"Fotograma guardado",604,356,1,1).gameObject.AddComponent<RawImage>();
-            photograph.rectTransform.pivot = new Vector2(.5f,.5f);
-            photograph.raycastTarget = false;
-            albumMessage = Label(album,"",132,306,944,100,28,Paper,align:TextAnchor.MiddleCenter);
-            photoCaption = Label(album,"",267,34,678,48,24,Paper,align:TextAnchor.MiddleCenter);
-            previousPhoto = Control(album,"‹  Anterior",76,32,168,51,false,() => ShowPhoto(photoIndex-1));
-            nextPhoto = Control(album,"Siguiente  ›",958,32,175,51,false,() => ShowPhoto(photoIndex+1));
-            album.gameObject.SetActive(false);
             root.gameObject.SetActive(false);
         }
 
@@ -106,7 +84,7 @@ namespace EcoElectry.Unity.Levels
             root.gameObject.SetActive(visible);
             if (!visible)
             {
-                CloseAlbum();
+                CloseDocument();
                 return;
             }
             if (EventSystem.current == null && ownedInput == null)
@@ -116,76 +94,6 @@ namespace EcoElectry.Unity.Levels
                 ownedInput = host.GetComponent<EventSystem>();
             }
             Refresh();
-        }
-
-        private void ShowAlbum()
-        {
-            try
-            {
-                evidence = Directory.Exists(WorkshopRecorder.EvidenceRoot)
-                    ? Directory.GetFiles(WorkshopRecorder.EvidenceRoot,"Evidencia-*.png",SearchOption.AllDirectories)
-                        .OrderByDescending(path => path,StringComparer.Ordinal).ToArray()
-                    : Array.Empty<string>();
-            }
-            catch (IOException) { evidence = Array.Empty<string>(); }
-            catch (UnauthorizedAccessException) { evidence = Array.Empty<string>(); }
-            caseBody.gameObject.SetActive(false);
-            album.gameObject.SetActive(true);
-            EventSystem.current?.SetSelectedGameObject(albumBack.gameObject);
-            ShowPhoto(0);
-        }
-
-        internal bool CloseAlbum()
-        {
-            if (!album.gameObject.activeSelf) return false;
-            ClearPhoto();
-            album.gameObject.SetActive(false);
-            caseBody.gameObject.SetActive(true);
-            if (Visible) EventSystem.current?.SetSelectedGameObject(albumButton.gameObject);
-            return true;
-        }
-
-        private void ShowPhoto(int index)
-        {
-            ClearPhoto();
-            photoIndex = Mathf.Clamp(index,0,Mathf.Max(0,evidence.Length-1));
-            previousPhoto.interactable = photoIndex > 0;
-            nextPhoto.interactable = photoIndex + 1 < evidence.Length;
-            albumMessage.text = "";
-            photoCaption.text = "";
-            if (evidence.Length == 0)
-            {
-                albumMessage.text = "Aún no hay fotografías. Con la cámara equipada, pulsa K para guardar una evidencia.";
-                return;
-            }
-
-            string file = evidence[photoIndex];
-            try
-            {
-                photoCaption.text = $"{photoIndex+1} de {evidence.Length}   ·   {File.GetLastWriteTime(file):dd/MM/yyyy HH:mm}";
-                var image = new Texture2D(2,2,TextureFormat.RGB24,false);
-                photoTexture = image;
-                if (image.LoadImage(File.ReadAllBytes(file),true))
-                {
-                    float scale = Mathf.Min(1028f/image.width,468f/image.height);
-                    photograph.rectTransform.sizeDelta = new Vector2(image.width*scale,image.height*scale);
-                    photograph.texture = image;
-                    photograph.enabled = true;
-                    return;
-                }
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            ClearPhoto();
-            albumMessage.text = "Esta fotografía no se pudo abrir.";
-        }
-
-        private void ClearPhoto()
-        {
-            photograph.texture = null;
-            photograph.enabled = false;
-            if (photoTexture != null) Object.Destroy(photoTexture);
-            photoTexture = null;
         }
 
         private void Refresh()
@@ -279,7 +187,8 @@ namespace EcoElectry.Unity.Levels
                 "baterias" => "Puedes colocar estos repuestos desde el compartimento de la linterna.",
                 "camara" => "Al montar la cámara, su visor muestra la carga de la linterna debajo.",
                 "radio" => "Pulsa C para llamar al personal de mantenimiento.",
-                "fusible-f02" => $"F-02 cerámico para la caja de Limpieza. Tienes {selected.Quantity} en el estuche.",
+                "fusible-f02" => $"F-02 cerámico · {selected.Quantity} en el estuche. Tras detectar el fusible abierto, carga un repuesto desde la caja mural.",
+                "tubo-recambio" => "Lleva un tubo de recambio al fluorescente aislado. Sube a la escalera para retirarlo y montar el nuevo.",
                 _ when selected?.Equip != null => "Si lo equipas, queda visible en la mano. Vuelve al estuche para guardarlo.",
                 _ => ""
             };
@@ -291,6 +200,7 @@ namespace EcoElectry.Unity.Levels
         internal void Dispose()
         {
             ClearPhoto();
+            ClearManualPhoto();
             models.Dispose();
             if (ownedInput != null) Object.Destroy(ownedInput.gameObject);
         }
@@ -396,17 +306,21 @@ namespace EcoElectry.Unity.Levels
         private Vector2 viewAngles;
         private GameObject source;
         private float drawAfter;
+        private readonly float stageOffset;
+
+        internal WorkshopCaseModels(float stageOffset = 0f) => this.stageOffset = stageOffset;
 
         internal Texture Thumbnail(GameObject model, string id)
         {
             if (model == null) return null;
             if (thumbnails.TryGetValue(model, out RenderTexture saved)) return saved;
             EnsureStage();
-            var picture = Target(232, 164);
+            bool horizontalTool = id == "destornillador";
+            var picture = horizontalTool ? Target(300,92) : Target(232,164);
             if (Load(model))
             {
                 SetAngle(Angles(id));
-                Draw(picture);
+                Draw(picture,horizontalTool ? .30f : .75f);
             }
             else { Release(picture); picture = null; }
             thumbnails.Add(model, picture);
@@ -443,13 +357,18 @@ namespace EcoElectry.Unity.Levels
             Draw(focus);
         }
 
-        private static Vector2 Angles(string id) => id == "linterna" || id == "baterias" ? new(-24f, 18f) : new(147f, 23f);
+        private static Vector2 Angles(string id) => id switch
+        {
+            "linterna" or "baterias" => new(-24f, 18f),
+            "destornillador" => new(77f, 15f),
+            _ => new(147f, 23f)
+        };
 
         private void EnsureStage()
         {
             if (stage != null) return;
             stage = new GameObject("Mesa de modelos del estuche") { hideFlags = HideFlags.HideInHierarchy };
-            stage.transform.position = new Vector3(12000, -25, 0);
+            stage.transform.position = new Vector3(12000 + stageOffset, -25, 0);
             orbit = new GameObject("Giro del objeto").transform;
             orbit.SetParent(stage.transform, false);
             var cameraObject = new GameObject("Cámara del estuche");
@@ -524,10 +443,10 @@ namespace EcoElectry.Unity.Levels
 
         private void SetAngle(Vector2 angle) => orbit.localRotation = Quaternion.Euler(angle.y, angle.x, 0);
 
-        private void Draw(RenderTexture picture)
+        private void Draw(RenderTexture picture,float height = .75f)
         {
             eye.aspect = (float)picture.width / picture.height;
-            eye.orthographicSize = .75f;
+            eye.orthographicSize = height;
             RenderPipeline.SubmitRenderRequest(eye, new UniversalRenderPipeline.SingleCameraRequest { destination = picture });
         }
 

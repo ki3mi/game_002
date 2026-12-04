@@ -28,16 +28,21 @@ namespace EcoElectry.Unity.Levels
         [SerializeField] private Collider ladderTarget;
         [SerializeField] private GameObject[] spares;
         [SerializeField] private GameObject tube;
+        [SerializeField] private Transform upperExit;
+        [SerializeField] private MonoBehaviour upperDoor;
+        [SerializeField] private Collider stairBlocker;
 
         private const float ScanSeconds = .8f;
         private const float Reach = 2.4f;
         private bool[] visited;
+        private float[] inkProgress;
         private Camera view;
         private IntroductionWaypoint waypoint;
         private Level01Fixture observed;
+        private Level01Fixture trackedFixture;
         private float scanProgress;
         private int CarriedTubes => survival.FieldTubeCount;
-        private bool hasSeenControl, mapOpen;
+        private bool hasSeenControl, mapOpen, journalOpen, leavingLevel;
         private string actionPrompt;
         private string objectiveText;
         private Transform objectiveTarget;
@@ -46,15 +51,21 @@ namespace EcoElectry.Unity.Levels
         {
             view = explorer.WorkshopView;
             visited = new bool[tiles.Length];
+            inkProgress = new float[tiles.Length];
+            ladderSolid = Array.Find(ladder.GetComponents<BoxCollider>(), box => !box.isTrigger);
             controls.Changed += RefreshPower;
             RefreshPower();
+            CacheMapArchitecture();
             BuildHud();
             PrepareThreat();
         }
 
         private void OnDestroy()
         {
+            if (bodyDragMaterial != null) Destroy(bodyDragMaterial);
             if (controls != null) controls.Changed -= RefreshPower;
+            if (workingFixture != null) EndTubeWork(false);
+            if (workingCable != null) EndCableWork(false);
         }
 
         private void RefreshPower()
@@ -66,16 +77,29 @@ namespace EcoElectry.Unity.Levels
         private void LateUpdate()
         {
             if (view == null || gameObject.scene != SceneManager.GetActiveScene()) return;
-            foreach (Level01Fixture fixture in fixtures) fixture.Tick(Time.time);
+            if (leavingLevel) return;
+            foreach (Level01Fixture fixture in fixtures) fixture.Tick(Time.time, explorer.Eyes.position);
             if (AdvanceAttack()) return;
             Keyboard keys = Keyboard.current;
             if (mapOpen)
             {
-                if (keys != null && (keys.mKey.wasPressedThisFrame || keys.escapeKey.wasPressedThisFrame))
-                    SetMap(false);
+                if (keys?.escapeKey.wasPressedThisFrame == true ||
+                    keys != null && (journalOpen ? keys.jKey.wasPressedThisFrame : keys.mKey.wasPressedThisFrame)) SetMap(false);
+                else if (keys?.mKey.wasPressedThisFrame == true) journalOpen = false;
+                else if (keys?.jKey.wasPressedThisFrame == true) journalOpen = true;
                 return;
             }
 
+            if (workingFixture != null)
+            {
+                TickTubeWork(keys?.escapeKey.wasPressedThisFrame == true);
+                return;
+            }
+            if (workingCable != null)
+            {
+                TickCableWork(keys?.escapeKey.wasPressedThisFrame == true);
+                return;
+            }
             bool active = explorer.CanReach && survival.IsReady;
             SetHudVisible(active);
             if (!active)
@@ -91,6 +115,12 @@ namespace EcoElectry.Unity.Levels
                 SetMap(true);
                 return;
             }
+            if (keys?.jKey.wasPressedThisFrame == true)
+            {
+                SetMap(true);
+                journalOpen = true;
+                return;
+            }
 
             AdvanceFear();
             if (attackTime >= 0f) return;
@@ -102,6 +132,7 @@ namespace EcoElectry.Unity.Levels
                 OfferAction(hit, keys?.eKey.wasPressedThisFrame == true);
             UpdateObjective();
             RefreshHud();
+            UpdateUpperExit();
         }
 
         private void DiscoverFloor()
@@ -141,7 +172,7 @@ namespace EcoElectry.Unity.Levels
             scanProgress += Time.deltaTime;
             if (scanProgress < ScanSeconds) return;
             observed.Discovered = true;
-            survival.ShowWorkshopNotice($"{observed.Description} registrado en el croquis.");
+            survival.ShowWorkshopNotice($"{observed.Description} registrado en el mapa.");
             GameplayAudio.Play(transform, GameplayAudio.Shared?.panelVerify, .3f);
             observed = null;
             scanProgress = 0f;
@@ -155,9 +186,25 @@ namespace EcoElectry.Unity.Levels
                 Offer(hit, caption, pressed, toggle);
                 return;
             }
-            if (!explorer.OnWorkshopLadder && hit.collider == ladderTarget)
+            if (!explorer.OnWorkshopLadder && hit.transform.IsChildOf(ladder))
             {
                 Offer(hit, LadderNearby ? "Recoger escalera   [R]  Subir" : "Recoger escalera", pressed, PickLadder);
+                return;
+            }
+            WorkshopInventoryPickup tool = hit.collider.GetComponentInParent<WorkshopInventoryPickup>();
+            if (tool != null && (tool.Item == pliers || tool.Item == insulatingTape))
+            {
+                Offer(hit, "Recoger " + tool.Item.DisplayName.ToLowerInvariant(), pressed, () =>
+                {
+                    if (!tool.isActiveAndEnabled) return;
+                    if (!survival.CollectFieldTool(tool))
+                    {
+                        survival.ShowWorkshopNotice("No hay espacio para la herramienta en el estuche.");
+                        return;
+                    }
+                    explorer.ShowHeldItem(tool.Item.Visual);
+                    GameplayAudio.Play(transform,GameplayAudio.Shared?.partPickup,.4f);
+                });
                 return;
             }
             foreach (GameObject spare in spares)
@@ -178,6 +225,11 @@ namespace EcoElectry.Unity.Levels
                 return;
             }
             Level01Fixture fixture = hit.collider.GetComponentInParent<Level01Fixture>();
+            if (upperExit != null && hit.transform.IsChildOf(upperExit) && !ExitReady)
+            {
+                actionPrompt = "Completa las revisiones para abrir el piso superior";
+                return;
+            }
             if (fixture == null || !fixture.HasFault) return;
             if (!fixture.Discovered) return;
             if (controls.IsPowered(fixture.Circuit))
@@ -185,9 +237,15 @@ namespace EcoElectry.Unity.Levels
                 actionPrompt = $"Corta el circuito de {circuitNames[fixture.Circuit]}";
                 return;
             }
-            if (fixture.NeedsTube && !explorer.OnWorkshopLadder && fixture.Focus.y - explorer.Eyes.position.y > 1.35f)
+            if (fixture.NeedsTube && !InTubeWorkingPosition(fixture))
             {
-                actionPrompt = "Coloca la escalera bajo el fluorescente";
+                actionPrompt = "Coloca la escalera bajo el fluorescente y sube";
+                return;
+            }
+            bool needsLadder = !fixture.NeedsTube && fixture.Focus.y - origin.position.y >= 2.55f;
+            if (needsLadder && (!explorer.OnWorkshopLadder || climbHeight < .65f))
+            {
+                actionPrompt = "Usa la escalera para alcanzar la canaleta";
                 return;
             }
             if (fixture.NeedsTube && CarriedTubes == 0)
@@ -195,14 +253,25 @@ namespace EcoElectry.Unity.Levels
                 actionPrompt = "Recoge un tubo en Limpieza";
                 return;
             }
+            if (fixture.InitialFault == Level01Fixture.Fault.BurnedCable && !CableToolsReady)
+            {
+                actionPrompt = "Recoge el alicate y la cinta aislante en Limpieza";
+                return;
+            }
             Offer(hit, fixture.NeedsTube ? "Cambiar tubo" : fixture.InitialFault == Level01Fixture.Fault.BurnedCable
                 ? "Sustituir tramo de cable" : "Ajustar tapa de canaleta", pressed, () =>
             {
                 if (!fixture.HasFault || controls.IsPowered(fixture.Circuit)) return;
+                if (needsLadder && (!explorer.OnWorkshopLadder || climbHeight < .65f)) return;
                 if (fixture.NeedsTube)
                 {
-                    if (!survival.UseFieldTube()) return;
-                    explorer.ShowHeldItem(tube);
+                    BeginTubeWork(fixture);
+                    return;
+                }
+                if (fixture.InitialFault == Level01Fixture.Fault.BurnedCable)
+                {
+                    BeginCableWork(fixture);
+                    return;
                 }
                 fixture.Repair();
                 GameplayAudio.Play(transform, GameplayAudio.Shared?.partInstall, .55f);
@@ -234,7 +303,8 @@ namespace EcoElectry.Unity.Levels
                 outstanding++;
                 if (!fixture.Discovered) continue;
                 if (fixture.Repaired) awaitingTest ??= fixture;
-                else if (fixture.NeedsTube && CarriedTubes == 0) needsStock ??= fixture;
+                else if ((fixture.NeedsTube && CarriedTubes == 0) ||
+                    (fixture.InitialFault == Level01Fixture.Fault.BurnedCable && !CableToolsReady)) needsStock ??= fixture;
                 else if (controls.IsPowered(fixture.Circuit)) recorded ??= fixture;
                 else isolated ??= fixture;
             }
@@ -246,20 +316,70 @@ namespace EcoElectry.Unity.Levels
             else if (awaitingTest != null || recorded != null || needsStock != null)
             {
                 objectiveText = awaitingTest != null ? $"Comprueba · {circuitNames[awaitingTest.Circuit]}" :
-                    recorded != null ? $"Aísla · {circuitNames[recorded.Circuit]}" : "Recoge tubos de repuesto en Limpieza";
+                    recorded != null ? $"Aísla · {circuitNames[recorded.Circuit]}" :
+                    needsStock.NeedsTube ? "Recoge tubos de repuesto en Limpieza" : "Recoge el alicate y la cinta en Limpieza";
                 objectiveTarget = controlRoom;
             }
-            else objectiveText = outstanding == 0 ? "Alumbrado comprobado" : "Explora y registra las averías con Q";
+            else if (outstanding != 0) objectiveText = "Explora y registra las averías con Q";
+            else if (!survival.FieldFuseRepaired)
+            {
+                objectiveText = "Termina la caja mural de fusibles";
+                objectiveTarget = controlRoom;
+            }
+            else
+            {
+                objectiveText = "Sube al segundo piso";
+                objectiveTarget = upperExit;
+            }
+            if (trackedFixture != null && !trackedFixture.Tested)
+            {
+                objectiveText = trackedFixture.Repaired ? $"Comprueba · {circuitNames[trackedFixture.Circuit]}" :
+                    $"Seguimiento · {trackedFixture.Description.ToLowerInvariant()}";
+                objectiveTarget = trackedFixture.Repaired || controls.IsPowered(trackedFixture.Circuit)
+                    ? controlRoom : trackedFixture.transform;
+            }
         }
 
         private void SetMap(bool open)
         {
             mapOpen = open;
+            journalOpen = false;
             observed = null;
             scanProgress = 0f;
             waypoint.Hide();
             survival.SetExternalMenu(open);
             SetHudVisible(!open);
+        }
+
+        private bool ExitReady
+        {
+            get
+            {
+                if (!survival.FieldFuseRepaired) return false;
+                foreach (Level01Fixture fixture in fixtures)
+                    if (fixture.InitialFault != Level01Fixture.Fault.None && !fixture.Tested) return false;
+                return true;
+            }
+        }
+
+        private void UpdateUpperExit()
+        {
+            if (upperExit == null || upperDoor == null || stairBlocker == null) return;
+            bool ready = ExitReady;
+            stairBlocker.enabled = !ready;
+            upperDoor.enabled = ready;
+            if (!ready) return;
+            Vector3 local = upperExit.InverseTransformPoint(explorer.transform.position);
+            if (Mathf.Abs(local.x) > .50f || Mathf.Abs(local.y) > .52f || local.z < .16f || local.z > .65f) return;
+            int index = SceneUtility.GetBuildIndexByScenePath("Assets/EcoElectry/Content/Scenes/Level02.unity");
+            if (index < 0) return;
+            leavingLevel = true;
+            survival.RetainFieldEquipment();
+            survival.SetExternalMenu(true);
+            HorrorCorridorExplorer.SetCursorLocked(true);
+            waypoint.Hide();
+            SetHudVisible(false);
+            new GameObject("Fundido · Segundo piso").AddComponent<SchoolSceneFade>().Begin(index);
         }
     }
 }

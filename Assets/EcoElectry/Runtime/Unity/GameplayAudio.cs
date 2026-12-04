@@ -20,6 +20,22 @@ namespace EcoElectry.Unity
 
         public static void PlayDoor(Transform doorAnchor) => Play(doorAnchor, Shared?.door, .65f, 8f);
 
+        public static void PlayBoardSwitch(Transform anchor, AudioClip blackout = null)
+        {
+            Play(anchor,Shared?.partInstall,.53f,7f);
+            if (blackout == null) return;
+            var emitter = new GameObject("Caída de alimentación");
+            emitter.transform.SetParent(anchor,false);
+            var source = AddSource(emitter,14f);
+            var lowPass = emitter.AddComponent<AudioLowPassFilter>();
+            lowPass.cutoffFrequency = 345f;
+            source.clip = blackout;
+            source.volume = .88f;
+            source.pitch = .72f;
+            source.Play();
+            Destroy(emitter,blackout.length / source.pitch + .1f);
+        }
+
         internal static AudioSource AddSource(GameObject owner, float range)
         {
             var source = owner.AddComponent<AudioSource>();

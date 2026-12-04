@@ -290,27 +290,13 @@ namespace EcoElectry.Unity.Player
             model.gameObject.SetActive(false);
         }
 
-        private Pose fallOrigin;
-
-        internal void BeginFieldFall()
-        {
-            SetThirdPerson(true);
-            fallOrigin = new Pose(model.localPosition,model.localRotation);
-        }
-
-        internal void PoseFieldFall(float progress)
-        {
-            float drop = Mathf.SmoothStep(0f,1f,progress);
-            float catchStep = Mathf.Sin(Mathf.PI * drop);
-            Vector3 position = fallOrigin.position + new Vector3(-.30f * drop,.16f * catchStep,-.25f * drop);
-            model.SetLocalPositionAndRotation(position,
-                Quaternion.Euler(-46f * drop,-18f * drop,73f * drop) * fallOrigin.rotation);
-        }
+        internal void BeginFieldFall() => SetThirdPerson(true);
 
         internal void Dispose()
         {
             armClothing?.Dispose();
             foreach (var entry in bodyMeshes) UnityEngine.Object.Destroy(entry.Cropped);
+            foreach (Mesh capture in captureMeshes) UnityEngine.Object.Destroy(capture);
             foreach (var material in ditherMaterials.Values) UnityEngine.Object.Destroy(material);
             if (liningMesh != null) UnityEngine.Object.Destroy(liningMesh);
             if (liningMaterial != null) UnityEngine.Object.Destroy(liningMaterial);
@@ -1636,7 +1622,9 @@ namespace EcoElectry.Unity.Player
                 if (practiceGrip != HandGripKind.None) rightGrip = practiceGrip;
                 else if (followingProp) rightGrip = propContactGrip;
                 else if (carryFrame == Time.frameCount) rightGrip = HandGripKind.Cassette;
-                else if (workshopTool != null && carried != null) rightGrip = HandGripKind.Multimeter;
+                else if (workshopTool != null && carried != null)
+                    rightGrip = workshopTool.TryGetComponent(out WorkshopHeldDimensions gripSettings)
+                        ? gripSettings.Grip : HandGripKind.Multimeter;
                 if (propHoldWeight > .001f)
                 {
                     Vector3 carryForward = Vector3.RotateTowards(player.forward, camera.forward,
@@ -2120,10 +2108,15 @@ namespace EcoElectry.Unity.Player
             }
             float max = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
             float scaleFactor = (flashlight ? .27f : .115f) / Mathf.Max(max, .01f);
+            var authored = flashlight ? null : source.GetComponent<WorkshopHeldDimensions>();
+            if (authored != null) scaleFactor = 1f;
             clone.transform.localScale = Vector3.one * scaleFactor;
-            clone.transform.localRotation = Quaternion.Euler(0f, flashlight ? 90f : -15f, 0f);
+            clone.transform.localRotation = authored != null ? authored.Rotation :
+                Quaternion.Euler(0f, flashlight ? 90f : -15f, 0f);
+            Vector3 contact = authored != null && source.transform.Find("Punto de agarre") is Transform heldContact
+                ? heldContact.localPosition : bounds.center;
             clone.transform.localPosition = new Vector3(0f, -.039f, .084f) -
-                clone.transform.localRotation * (bounds.center * scaleFactor);
+                clone.transform.localRotation * (contact * scaleFactor);
             if (flashlight)
             {
                 Transform grip = source.transform.Find("Puente de agarre");

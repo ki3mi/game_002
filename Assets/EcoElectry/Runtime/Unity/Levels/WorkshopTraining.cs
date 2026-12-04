@@ -28,6 +28,8 @@ namespace EcoElectry.Unity.Levels
         private SurvivalScene survival;
         private IntroductionDrivingCall captions;
         private WorkshopRecorder recorder;
+        internal (TimeSpan Duration, int EvidenceCount, int IdentifiedCount) RecordingStats => recorder?.Stats ?? default;
+        internal void SetCinematicRecording(bool visible) => recorder?.SetCinematicRecording(visible);
         private WorkshopDressing dressing;
         private Vector3 shutDrawer;
         private float channelUntil;
@@ -48,6 +50,27 @@ namespace EcoElectry.Unity.Levels
         internal bool Completed => completed;
         private const string FieldTube = "tubo-recambio";
         internal int FieldTubeCount => Inventory.Count(FieldTube);
+        internal bool HasFieldTool(WorkshopItemDefinition item) => item != null && Inventory.Count(item.ItemId) > 0;
+
+        internal bool CollectFieldTool(WorkshopInventoryPickup pickup)
+        {
+            WorkshopItemDefinition item = pickup.Item;
+            return pickup.TryCollect(Inventory, () => ToggleTool(item.ItemId,item.Visual));
+        }
+
+        internal void SyncFieldFuses()
+        {
+            if (!fieldUse) return;
+            string id = "fusible-f02";
+            int quantity = survival.WorkshopFuseCount;
+            Inventory.SetCount(id,"Fusible F-02",WorkshopItemSize.Pocket,quantity,10);
+            if (quantity > 0)
+            {
+                var model = Resources.Load<WorkshopItemDefinition>("WorkshopUi/FuseF02")?.Visual;
+                Inventory.TrySetFieldVisual(id,model,() => ToggleTool(id,model));
+            }
+            else if (heldToolId == id) StowFieldTool();
+        }
 
         internal bool StoreFieldTube(GameObject model) => Inventory.TryStore(FieldTube,"Tubo de recambio",
             WorkshopItemSize.Sleeve,1,3,() => ToggleTool(FieldTube,model),model);
@@ -66,6 +89,17 @@ namespace EcoElectry.Unity.Levels
             explorer.EquipWorkshopTool(null);
         }
 
+        internal void RestoreFieldToolVisual()
+        {
+            foreach (WorkshopInventory.Item item in Inventory.Items)
+            {
+                if (item.Id != heldToolId) continue;
+                explorer.EquipWorkshopTool(PreviewModel(item));
+                return;
+            }
+            explorer.EquipWorkshopTool(null);
+        }
+
         private sealed class EquipmentState
         {
             internal WorkshopInventory Inventory;
@@ -74,7 +108,7 @@ namespace EcoElectry.Unity.Levels
             internal bool[] Worn;
             internal bool Radio, Camera, Owned, Held, ModuleInCase;
             internal string Tool;
-            internal (string Folder, float Started, int Shots)? Recording;
+            internal (string Folder, float Recorded, int Shots)? Recording;
         }
 
         private static EquipmentState carriedEquipment;
@@ -82,9 +116,9 @@ namespace EcoElectry.Unity.Levels
 
         internal static void ClearEquipment() => carriedEquipment = null;
 
-        internal void RetainEquipment()
+        internal void RetainEquipment(bool force = false)
         {
-            if (fieldUse && carriedEquipment == null) return;
+            if (fieldUse && carriedEquipment == null && !force) return;
             carriedEquipment = new EquipmentState
             {
                 Inventory = Inventory,
@@ -112,7 +146,12 @@ namespace EcoElectry.Unity.Levels
             kit.started = kit.completed = true;
             kit.explorer = player;
             kit.survival = owner;
-            if (state == null) return kit;
+            if (state == null)
+            {
+                WorkshopFieldLoadout loadout = Resources.Load<WorkshopFieldLoadout>("Campaign/FieldLoadout");
+                if (loadout == null) return kit;
+                state = CreateFieldLoadout(loadout,owner);
+            }
 
             kit.Inventory = state.Inventory;
             kit.practiceObject = state.Breaker;
@@ -145,6 +184,25 @@ namespace EcoElectry.Unity.Levels
             return kit;
         }
 
+        private static EquipmentState CreateFieldLoadout(WorkshopFieldLoadout loadout, SurvivalScene owner)
+        {
+            var inventory = new WorkshopInventory();
+            for (int i = 0; i < GearNames.Length; i++)
+                inventory.TryStore("proteccion-" + i,GearNames[i],WorkshopItemSize.Wearable);
+            inventory.TryStore("radio","Radio portátil",WorkshopItemSize.Wearable);
+            inventory.TryStore("camara","Cámara de casco",WorkshopItemSize.Wearable);
+            inventory.TryStore("interruptor","Interruptor de práctica",WorkshopItemSize.Sleeve);
+            owner.PrepareFieldSupplies();
+            return new EquipmentState
+            {
+                Inventory = inventory,
+                Gear = loadout.Gear(FirstPersonAvatar.Load()?.UsesFemalePrefab == true),
+                Breaker = loadout.PracticeBreaker,
+                Worn = new[] { true, true, true },
+                Radio = true, Camera = true, Owned = true, Held = true, ModuleInCase = true
+            };
+        }
+
         internal void TickFieldEquipment()
         {
             var keys = Keyboard.current;
@@ -152,7 +210,7 @@ namespace EcoElectry.Unity.Levels
             {
                 recorder?.Tick(false,radioAcquired);
                 if (keys?.iKey.wasPressedThisFrame == true ||
-                    (keys?.escapeKey.wasPressedThisFrame == true && !toolCase.CloseAlbum())) SetInventory(false);
+                    (keys?.escapeKey.wasPressedThisFrame == true && !toolCase.CloseDocument())) SetInventory(false);
                 return;
             }
             bool walking = explorer.CanReach && !survival.BlocksExplorerInput && !explorer.IsImageMenuOpen;
@@ -164,8 +222,27 @@ namespace EcoElectry.Unity.Levels
                 survival.ShowWorkshopNotice("Control M-01 · Recibido. Continúa por el canal de mantenimiento.");
                 recorder?.Record("Contacto con el personal");
             }
-            if (keys?.kKey.wasPressedThisFrame == true && recorder != null)
-                survival.ShowWorkshopNotice(recorder.TakeEvidence() ? "Evidencia guardada." : "No se pudo guardar el fotograma.");
+            if (keys?.kKey.wasPressedThisFrame == true && recorder != null) CaptureEvidence();
+        }
+
+        private void CaptureEvidence()
+        {
+            string Identify()
+            {
+                if (!fieldUse) return null;
+                var maintenance = explorer.transform.root.GetComponentInChildren<Level01Maintenance>();
+                return maintenance?.CenteredAnomalyForEvidence();
+            }
+            StartCoroutine(recorder.TakeEvidence(
+                () => explorer != null && explorer.CanReach && survival != null && !survival.BlocksExplorerInput && !InventoryOpen,
+                Identify,
+                (saved, subject) =>
+                {
+                    string message = !saved ? "No se pudo guardar el fotograma." : subject == null
+                        ? "Evidencia guardada." : $"Evidencia clasificada · {WorkshopEvidence.DisplayName(subject)}.";
+                    if (fieldUse) survival.ShowWorkshopNotice(message);
+                    else Signal("Cámara de casco",message);
+                }));
         }
         internal AudioClip[] Recordings => recordings;
         internal bool Started => started;
@@ -331,7 +408,7 @@ namespace EcoElectry.Unity.Levels
             if (InventoryOpen)
             {
                 if (keys?.iKey.wasPressedThisFrame == true ||
-                    (keys?.escapeKey.wasPressedThisFrame == true && !toolCase.CloseAlbum()))
+                    (keys?.escapeKey.wasPressedThisFrame == true && !toolCase.CloseDocument()))
                     SetInventory(false);
                 guide.Hide();
                 return;
@@ -355,11 +432,7 @@ namespace EcoElectry.Unity.Levels
             }
             if (radioAcquired && keys?.cKey.wasPressedThisFrame == true)
                 Signal("Control M-01", "Recibido. Permanece en el canal de mantenimiento.", "Contacto con el personal");
-            if (recorder != null && keys?.kKey.wasPressedThisFrame == true)
-            {
-                bool saved = recorder.TakeEvidence();
-                Signal("Cámara de casco", saved ? "Evidencia guardada en el registro del turno." : "No se pudo guardar este fotograma.");
-            }
+            if (recorder != null && keys?.kKey.wasPressedThisFrame == true) CaptureEvidence();
             if (supplyDrawer != null)
                 supplyDrawer.localPosition = Vector3.MoveTowards(supplyDrawer.localPosition,
                     shutDrawer + Vector3.back * (drawerOpen ? .415f : 0f), Time.deltaTime * 1.3f);
@@ -626,15 +699,7 @@ namespace EcoElectry.Unity.Levels
             toolCase ??= new WorkshopToolCase(transform, this);
             if (open)
             {
-                if (fieldUse)
-                {
-                    Inventory.SetCount("fusible-f02","Fusible F-02",WorkshopItemSize.Pocket,survival.WorkshopFuseCount,10);
-                    if (survival.WorkshopFuseCount == 0 && heldToolId == "fusible-f02")
-                    {
-                        heldToolId = null;
-                        explorer.EquipWorkshopTool(null);
-                    }
-                }
+                SyncFieldFuses();
                 Inventory.SetCount("baterias","Baterías de repuesto",WorkshopItemSize.Pocket,Batteries,3);
                 Inventory.SetCount("linterna","Linterna",WorkshopItemSize.Sleeve,HasFlashlight ? 1 : 0,
                     equip: () => survival.SetWorkshopFlashlightHeld(!survival.WorkshopFlashlightHeld));
@@ -691,7 +756,7 @@ namespace EcoElectry.Unity.Levels
             GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .5f);
         }
 
-        private void FitCamera((string Folder, float Started, int Shots)? previous = null)
+        private void FitCamera((string Folder, float Recorded, int Shots)? previous = null)
         {
             if (recorder != null) return;
             explorer.MountWorkshopDevice(cameraProp.gameObject, true);

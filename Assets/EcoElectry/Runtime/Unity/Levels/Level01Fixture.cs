@@ -12,7 +12,10 @@ namespace EcoElectry.Unity.Levels
         [SerializeField] private Light[] beams = Array.Empty<Light>();
         [SerializeField] private Renderer[] surfaces = Array.Empty<Renderer>();
         [SerializeField] private Material lit, unlit;
+        [SerializeField] private Material burnt;
         [SerializeField] private GameObject repairedPart;
+        [SerializeField] private GameObject damageDetail;
+        [SerializeField] private ParticleSystem sparks;
         [SerializeField] private Collider target;
 
         internal int Circuit => circuit;
@@ -23,6 +26,8 @@ namespace EcoElectry.Unity.Levels
         internal bool Tested { get; private set; }
         internal bool HasFault => fault != Fault.None && !Repaired;
         internal Vector3 Focus => target != null ? target.bounds.center : transform.position;
+        internal Vector3 TubeCenter => surfaces.Length != 0 && surfaces[0] != null ? surfaces[0].bounds.center : Focus;
+        internal Material RemovedTubeMaterial => burnt != null ? burnt : unlit;
         internal string Description => fault switch
         {
             Fault.Flicker => "Tubo intermitente",
@@ -35,10 +40,12 @@ namespace EcoElectry.Unity.Levels
         private bool powered;
         private bool? emitting;
         private float phase;
+        private float nextSpark;
 
         private void Awake()
         {
             phase = Mathf.Repeat(transform.position.x * 2.13f + transform.position.z * 1.87f, 17f);
+            nextSpark = Time.time + 1f + phase * .21f;
             if (repairedPart != null) repairedPart.SetActive(false);
         }
 
@@ -52,6 +59,9 @@ namespace EcoElectry.Unity.Levels
         internal void Repair()
         {
             Repaired = true;
+            emitting = null;
+            if (damageDetail != null) damageDetail.SetActive(false);
+            if (sparks != null) sparks.Clear();
             if (repairedPart != null)
             {
                 repairedPart.SetActive(true);
@@ -61,9 +71,21 @@ namespace EcoElectry.Unity.Levels
             ApplyPower(Time.time);
         }
 
-        internal void Tick(float now)
+        internal void SetTubeRemoved(bool removed)
+        {
+            if (surfaces.Length > 0 && surfaces[0] != null) surfaces[0].enabled = !removed;
+            if (damageDetail != null) damageDetail.SetActive(HasFault && !removed);
+        }
+
+        internal void Tick(float now, Vector3 listener)
         {
             if (powered && fault == Fault.Flicker && !Repaired) ApplyPower(now);
+            if (!powered || !HasFault || sparks == null || now < nextSpark) return;
+            if ((listener - sparks.transform.position).sqrMagnitude > 110f) return;
+            nextSpark = now + 2.1f + Mathf.PerlinNoise(now,phase) * 3.2f;
+            if (!sparks.isPlaying) sparks.Play();
+            sparks.Emit(Bootstrap.MaintenanceUi.ReducedMotion ? 1 : 5);
+            GameplayAudio.Play(sparks.transform,GameplayAudio.Shared?.cableConnect,.19f,9f);
         }
 
         internal bool Reaches(Vector3 position)
@@ -82,13 +104,15 @@ namespace EcoElectry.Unity.Levels
 
         private void ApplyPower(float now)
         {
+            float flicker = Mathf.Repeat(now + phase, 4.7f);
+            bool intermittent = flicker < 2.85f || flicker >= 3.38f && flicker < 3.78f;
             bool on = powered && (Repaired || fault is Fault.None or Fault.LooseCover ||
-                fault == Fault.Flicker && Mathf.PerlinNoise(now * 9f, phase) > .42f);
+                fault == Fault.Flicker && intermittent);
             if (emitting == on) return;
             emitting = on;
             foreach (Light beam in beams)
                 if (beam != null) beam.enabled = on;
-            Material material = on ? lit : unlit;
+            Material material = on ? lit : HasFault && burnt != null ? burnt : unlit;
             if (material == null) return;
             foreach (Renderer surface in surfaces)
                 if (surface != null) surface.sharedMaterial = material;

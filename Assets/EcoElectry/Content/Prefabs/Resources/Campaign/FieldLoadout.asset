@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 83ea1e4322051d442ad15c949db5e3d6, type: 3}
+  m_Name: FieldLoadout
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Levels.WorkshopFieldLoadout
+  maleGear:
+  - {fileID: 164076964067185813, guid: 293f237c46285614a92c9246ce586e7b, type: 3}
+  - {fileID: 7592458757065040564, guid: 395f1f8722b5d3c4c9c1eac094f7756e, type: 3}
+  - {fileID: 8610579430970522414, guid: 99417c3149fd49a45a08a1620123b52e, type: 3}
+  femaleGear:
+  - {fileID: 8012706945027232266, guid: 0eb460d643b24c94697e6c319982d6a6, type: 3}
+  - {fileID: 9187519632298900709, guid: be225163ef83d884eb8e4f9536b8974f, type: 3}
+  - {fileID: 8963222237699321668, guid: 095a5e6b198201c47bd5a532ecfa649a, type: 3}
+  practiceBreaker: {fileID: 7030591165319990213, guid: 7cd7dbb1a61d758408284e0f9ef62041, type: 3}

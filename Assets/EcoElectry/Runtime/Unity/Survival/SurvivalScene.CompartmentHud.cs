@@ -8,7 +8,7 @@ namespace EcoElectry.Unity.Survival
 {
     public sealed partial class SurvivalScene
     {
-        private static readonly Color Bench = new Color32(30, 38, 48, 130);
+        private static readonly Color Bench = MaintenanceUi.CaseTray;
         private static readonly Color Brass = MaintenanceUi.Brass;
         private static readonly Color RedLead = new(.84f, .30f, .24f);
         private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es");

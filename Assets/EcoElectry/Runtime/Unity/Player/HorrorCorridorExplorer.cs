@@ -535,7 +535,11 @@ namespace EcoElectry.Unity.Player
             presentation?.BeginFieldFall();
         }
 
-        internal void PoseFieldFall(float progress) => presentation?.PoseFieldFall(progress);
+        internal void ShowFieldCaptureBody(bool visible) => presentation?.ShowFieldCaptureBody(visible);
+        internal Vector3 FieldCaptureLegCenter => presentation?.FieldCaptureLegCenter ?? transform.position;
+
+        internal Vector3 PoseFieldCapture(Vector3 center,Vector3 direction,float floor,float effort,float elapsed) =>
+            presentation != null ? presentation.PoseFieldCapture(center,direction,floor,effort,elapsed) : center;
 
         internal void SetPracticeGrip(HandGripKind kind, Transform surface = null) => presentation?.SetPracticeGrip(kind, surface);
 
@@ -642,16 +646,37 @@ namespace EcoElectry.Unity.Player
             presentation?.SetLampLit(enabled, flashlight.color);
         }
 
-        private void OnGUI()
+        internal bool FlashlightReaches(Vector3 target, float radius)
         {
-            if (brightness?.IsOpen == true) brightness.Draw(brightnessMenuKey.ToString());
-            if (Event.current.type != EventType.Repaint || !CanReach) return;
+            if (flashlight == null || !flashlight.isActiveAndEnabled) return false;
+            Vector3 source = flashlight.transform.position;
+            Vector3 offset = target - source;
+            float distance = offset.magnitude;
+            if (distance < .001f || distance - radius > flashlight.range) return false;
+            Vector3 direction = offset / distance;
+            float halfAngle = flashlight.spotAngle * .5f * Mathf.Deg2Rad +
+                Mathf.Atan2(radius,distance);
+            return Vector3.Dot(flashlight.transform.forward,direction) >= Mathf.Cos(halfAngle) &&
+                !TryAimHit(new Ray(source,direction),Mathf.Max(0f,distance - radius),
+                    QueryTriggerInteraction.Ignore,out _);
+        }
+
+        internal Vector2 AimScreenPoint()
+        {
             Vector2 center = view.pixelRect.center;
             if (thirdPerson)
             {
                 Vector3 projected = view.WorldToScreenPoint(AimPoint(8f));
                 if (projected.z > 0f && view.pixelRect.Contains(projected)) center = projected;
             }
+            return center;
+        }
+
+        private void OnGUI()
+        {
+            if (brightness?.IsOpen == true) brightness.Draw(brightnessMenuKey.ToString());
+            if (Event.current.type != EventType.Repaint || !CanReach) return;
+            Vector2 center = AimScreenPoint();
             center = new Vector2(Mathf.Round(center.x), Mathf.Round(Screen.height - center.y));
             float scale = Mathf.Clamp(Screen.height / 720f, 1f, 2f);
             Color old = GUI.color;

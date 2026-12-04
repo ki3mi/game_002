@@ -23,6 +23,8 @@ namespace EcoElectry.Editor.ArtAndAnimation
         private const string SpikeMaterialPath = Folder + "/Anomalia01_Puas.mat";
         private const string PrefabFolder = "Assets/EcoElectry/Content/Prefabs/Anomalias";
         public const string PrefabPath = PrefabFolder + "/Anomalia01_Filamentos.prefab";
+        private const string SpectralArt = "Assets/EcoElectry/Content/UI/WorkshopArt/Espectral.png";
+        public const string SpectralPrefabPath = PrefabFolder + "/Anomalia01_Aparicion.prefab";
 
         private const string Level02ScenePath = "Assets/EcoElectry/Content/Scenes/Level02.unity";
         private const string DoorPath = "Level02/Stairs/Conexion Nivel 01/Acceso PUERTA";
@@ -41,7 +43,7 @@ namespace EcoElectry.Editor.ArtAndAnimation
             EnsureFolder(Folder);
             EnsureFolder(PrefabFolder);
             Texture2D texture = ImportTexture();
-            Mesh mesh = BuildMesh(out Vector3 headCenter);
+            Mesh mesh = BuildMesh(TexturePath,BustHeight,false,out Vector3 headCenter);
             SaveAsset(mesh, MeshPath);
 
             Material skin = SaveMaterial(SkinMaterialPath, texture, Color.white, 0.18f, 0f);
@@ -65,6 +67,34 @@ namespace EcoElectry.Editor.ArtAndAnimation
             AssetDatabase.SaveAssets();
             Debug.Log("[Anomalia01] Prefab generado en " + PrefabPath + " (" + mesh.vertexCount + " vértices, " +
                       (mesh.triangles.Length / 3) + " triángulos).");
+        }
+
+        [MenuItem("Tools/EcoElectry/Anomalias/Construir aparición de cuerpo entero")]
+        public static void BuildSpectralBody()
+        {
+            const string bodyMesh = Folder + "/Aparicion_Mesh.asset";
+            Mesh geometry = BuildMesh(SpectralArt,2.48f,true,out _);
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(bodyMesh);
+            if (mesh == null) AssetDatabase.CreateAsset(mesh = geometry,bodyMesh);
+            else
+            {
+                EditorUtility.CopySerialized(geometry,mesh);
+                UnityEngine.Object.DestroyImmediate(geometry);
+                EditorUtility.SetDirty(mesh);
+            }
+            Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(SpectralArt);
+            Material skin = SaveMaterial(Folder + "/Aparicion_Piel.mat", texture,new Color(.81f,.79f,.75f),.09f,0f,false);
+            skin.EnableKeyword("_EMISSION");
+            skin.SetTexture("_EmissionMap",texture);
+            skin.SetColor("_EmissionColor",new Color(.095f,.088f,.080f));
+            EditorUtility.SetDirty(skin);
+            Material back = SaveMaterial(Folder + "/Aparicion_Sombra.mat", texture,new Color(.18f,.17f,.16f),.05f,0f,false);
+            var root = new GameObject("Anomalia01_Aparicion");
+            root.AddComponent<MeshFilter>().sharedMesh = mesh;
+            root.AddComponent<MeshRenderer>().sharedMaterials = new[] { skin, back };
+            PrefabUtility.SaveAsPrefabAsset(root,SpectralPrefabPath);
+            UnityEngine.Object.DestroyImmediate(root);
+            AssetDatabase.SaveAssets();
         }
 
         [MenuItem("Tools/EcoElectry/Anomalias/Colocar Anomalia 01 tras la puerta del 1er PISO (Level02)")]
@@ -154,21 +184,25 @@ namespace EcoElectry.Editor.ArtAndAnimation
 
         // ---------------------------------------------------------------- malla
 
-        private static Mesh BuildMesh(out Vector3 headCenter)
+        private static Mesh BuildMesh(string texturePath,float height,bool spectral,out Vector3 headCenter)
         {
             var src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            src.LoadImage(File.ReadAllBytes(Path.GetFullPath(TexturePath)));
+            src.LoadImage(File.ReadAllBytes(Path.GetFullPath(texturePath)));
             int w = src.width, h = src.height;
             Color32[] px = src.GetPixels32();
             UnityEngine.Object.DestroyImmediate(src);
-            float scale = BustHeight / h;
+            float scale = height / h;
+
+            // The workshop illustration has a checkerboard baked into its RGB data.
+            // Flood the light border so eyes and white highlights inside the figure keep their shape.
+            bool[] background = spectral ? FindSpectralBackground(px,w,h) : null;
 
             var alpha = new float[w * h];
             var lum = new float[w * h];
             var solid = new bool[w * h];
             for (int i = 0; i < px.Length; i++)
             {
-                alpha[i] = px[i].a / 255f;
+                alpha[i] = background != null && background[i] ? 0f : px[i].a / 255f;
                 lum[i] = (0.299f * px[i].r + 0.587f * px[i].g + 0.114f * px[i].b) / 255f;
                 solid[i] = alpha[i] >= SolidAlpha;
             }
@@ -191,9 +225,18 @@ namespace EcoElectry.Editor.ArtAndAnimation
                 for (int i = 0; i < nx; i++)
                 {
                     bool on = false;
-                    for (int y = j * CellPixels; y < Mathf.Min(h, (j + 1) * CellPixels) && !on; y++)
-                        for (int x = i * CellPixels; x < Mathf.Min(w, (i + 1) * CellPixels); x++)
-                            if (alpha[y * w + x] > CellAlpha) { on = true; break; }
+                    if (spectral)
+                    {
+                        int x = Mathf.Min(i * CellPixels + CellPixels / 2,w - 1);
+                        int y = Mathf.Min(j * CellPixels + CellPixels / 2,h - 1);
+                        on = solid[y * w + x];
+                    }
+                    else
+                    {
+                        for (int y = j * CellPixels; y < Mathf.Min(h, (j + 1) * CellPixels) && !on; y++)
+                            for (int x = i * CellPixels; x < Mathf.Min(w, (i + 1) * CellPixels); x++)
+                                if (alpha[y * w + x] > CellAlpha) { on = true; break; }
+                    }
                     cellOn[j * nx + i] = on;
                 }
 
@@ -221,7 +264,8 @@ namespace EcoElectry.Editor.ArtAndAnimation
                     int sx = Mathf.Clamp(i * CellPixels, 0, w - 1), sy = Mathf.Clamp(j * CellPixels, 0, h - 1);
                     int p = sy * w + sx;
                     float topPx = h - 1 - sy;
-                    float head = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(h * 0.52f, h * 0.62f, topPx));
+                    float head = spectral ? 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(h * .16f,h * .23f,topPx)) :
+                        1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(h * 0.52f, h * 0.62f, topPx));
                     float d = dist[p] * scale;
                     float amp = Mathf.Lerp(0.11f, 0.17f, head);
                     float reach = Mathf.Lerp(0.16f, 0.13f, head);
@@ -251,6 +295,7 @@ namespace EcoElectry.Editor.ArtAndAnimation
                     if (!used[v]) continue;
                     Vector3 pos = basePos(i, j);
                     var uv = new Vector2(Mathf.Min(i * CellPixels, w) / (float)w, Mathf.Min(j * CellPixels, h) / (float)h);
+                    if (spectral && border[v]) uv = InsideUv(i * CellPixels,j * CellPixels,w,h,solid);
                     frontIndex[v] = vertices.Count;
                     vertices.Add(new Vector3(pos.x, pos.y, front[v]));
                     uvs.Add(uv);
@@ -274,19 +319,60 @@ namespace EcoElectry.Editor.ArtAndAnimation
             headCenter = new Vector3(-(headPx.x - w * 0.5f) * scale, headPx.y * scale, 0.02f);
             float headRadius = 0.2f;
             var spikeTris = new List<int>();
-            AddSpikes(vertices, uvs, spikeTris, headCenter, headRadius);
+            if (!spectral) AddSpikes(vertices, uvs, spikeTris, headCenter, headRadius);
 
             var mesh = new Mesh { name = "Anomalia01_Filamentos", indexFormat = IndexFormat.UInt32 };
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, uvs);
-            mesh.subMeshCount = 3;
+            mesh.subMeshCount = spectral ? 2 : 3;
             mesh.SetTriangles(frontTris, 0);
             mesh.SetTriangles(backTris, 1);
-            mesh.SetTriangles(spikeTris, 2);
+            if (!spectral) mesh.SetTriangles(spikeTris, 2);
             mesh.RecalculateNormals();
             mesh.RecalculateTangents();
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        private static bool[] FindSpectralBackground(Color32[] pixels,int width,int height)
+        {
+            var queue = new Queue<int>();
+            var open = new bool[pixels.Length];
+            void Add(int x,int y)
+            {
+                if ((uint)x >= width || (uint)y >= height) return;
+                int index = y * width + x;
+                Color32 color = pixels[index];
+                if (open[index] || Mathf.Min(color.r,Mathf.Min(color.g,color.b)) < 208) return;
+                open[index] = true;
+                queue.Enqueue(index);
+            }
+            for (int x = 0; x < width; x++) { Add(x,0); Add(x,height - 1); }
+            for (int y = 0; y < height; y++) { Add(0,y); Add(width - 1,y); }
+            while (queue.Count != 0)
+            {
+                int index = queue.Dequeue();
+                int x = index % width, y = index / width;
+                Add(x - 1,y); Add(x + 1,y); Add(x,y - 1); Add(x,y + 1);
+            }
+            return open;
+        }
+
+        private static Vector2 InsideUv(int x,int y,int width,int height,bool[] solid)
+        {
+            int best = int.MaxValue, u = x, v = y;
+            for (int j = -CellPixels; j <= CellPixels; j += 2)
+                for (int i = -CellPixels; i <= CellPixels; i += 2)
+                {
+                    int tx = x + i, ty = y + j;
+                    int distance = i * i + j * j;
+                    if (distance >= best || tx < 2 || ty < 2 || tx >= width - 2 || ty >= height - 2) continue;
+                    int index = ty * width + tx;
+                    if (!solid[index] || !solid[index - 2] || !solid[index + 2] ||
+                        !solid[index - width * 2] || !solid[index + width * 2]) continue;
+                    best = distance; u = tx; v = ty;
+                }
+            return new Vector2((u + .5f) / width,(v + .5f) / height);
         }
 
         private static void AddQuad(List<int> tris, List<Vector3> verts, int a, int b, int c, int d, Vector3 facing)
@@ -452,7 +538,8 @@ namespace EcoElectry.Editor.ArtAndAnimation
             return AssetDatabase.LoadAssetAtPath<Texture2D>(TexturePath);
         }
 
-        private static Material SaveMaterial(string path, Texture2D texture, Color color, float smoothness, float metallic)
+        private static Material SaveMaterial(string path, Texture2D texture, Color color, float smoothness, float metallic,
+            bool cutout = true)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -466,7 +553,7 @@ namespace EcoElectry.Editor.ArtAndAnimation
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Smoothness", smoothness);
             material.SetFloat("_Metallic", metallic);
-            bool clip = texture != null;
+            bool clip = texture != null && cutout;
             material.SetFloat("_AlphaClip", clip ? 1f : 0f);
             material.SetFloat("_Cutoff", CutoutAlpha);
             if (clip) material.EnableKeyword("_ALPHATEST_ON"); else material.DisableKeyword("_ALPHATEST_ON");

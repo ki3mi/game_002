@@ -10,6 +10,8 @@ namespace TablerosEnergia
         [SerializeField] private BoardSlot generalFeed;
         [SerializeField] private BoardSlot[] branches;
         [SerializeField] private string[] labels;
+        [SerializeField] private AudioClip outage;
+        [SerializeField] private Material branchMark;
         private TextMesh[] branchPlates;
         private BoardDoorInteractable generalDoor, interiorDoor;
 
@@ -31,6 +33,14 @@ namespace TablerosEnergia
             {
                 string plate = $"{i + 1:00}  {labels[i]}";
                 branchPlates[i] = branches[i].transform.Find(plate)?.GetComponent<TextMesh>();
+                if (branchPlates[i] != null)
+                {
+                    branchPlates[i].color = new Color32(35,50,64,255);
+                    branchPlates[i].characterSize = .012f;
+                }
+                if (branchMark == null || branches[i].InstalledObject == null) continue;
+                foreach (MeshRenderer mark in branches[i].InstalledObject.GetComponentsInChildren<MeshRenderer>())
+                    if (mark.name.EndsWith("_MarcaNominal",StringComparison.Ordinal)) mark.sharedMaterial = branchMark;
             }
             UpdateBranchPlates();
             general.Changed += OnBoardChanged;
@@ -87,7 +97,13 @@ namespace TablerosEnergia
             int index = Array.IndexOf(branches, slot);
             string label = index >= 0 ? labels[index] : slot == generalFeed ? "Alimentación · luces interiores" : slot.DisplayName;
             caption = (slot.RequestedOn ? "Cortar · " : "Restablecer · ") + label;
-            use = slot.SwitchControl.ToggleState;
+            use = () =>
+            {
+                bool cutsFeed = slot.IsEnergized && slot.RequestedOn &&
+                    (slot == generalFeed || slot.Role is BoardSlotRole.Main or BoardSlotRole.Differential);
+                slot.SwitchControl.ToggleState();
+                EcoElectry.Unity.GameplayAudio.PlayBoardSwitch(slot.SwitchControl.transform,cutsFeed ? outage : null);
+            };
             return true;
         }
     }

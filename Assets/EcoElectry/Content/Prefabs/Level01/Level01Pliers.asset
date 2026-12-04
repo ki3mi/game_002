@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d16ce5bb77dc9114fa7e9bc86225d34f, type: 3}
+  m_Name: Level01Pliers
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Levels.WorkshopItemDefinition
+  itemId: alicate
+  displayName: Alicate
+  size: 0
+  stackLimit: 1
+  visual: {fileID: 3686798250206018729, guid: 994fa4fe1672865429faaf4029e0a60b, type: 3}

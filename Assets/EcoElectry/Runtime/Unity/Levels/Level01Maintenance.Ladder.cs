@@ -10,6 +10,7 @@ namespace EcoElectry.Unity.Levels
         private const float HighestTread = 1.78f;
         private const float ClimbOffset = .63f;
         private readonly Collider[] ladderHits = new Collider[32];
+        private BoxCollider ladderSolid;
         private bool carryingLadder;
         private float climbHeight, climbDistance;
         private Vector3 ladderStart;
@@ -23,7 +24,7 @@ namespace EcoElectry.Unity.Levels
             if (explorer.PropGrip == null || carryingLadder || explorer.OnWorkshopLadder) return;
             carryingLadder = true;
             ladderStart = ladder.position;
-            ladderTarget.enabled = false;
+            SetLadderCollisions(false);
             survival.StowFieldTool();
             explorer.SetPracticeGrip(HandGripKind.Bottle, ladderGrip);
             GameplayAudio.Play(ladder, GameplayAudio.Shared?.partPickup, .43f, 4f);
@@ -114,7 +115,7 @@ namespace EcoElectry.Unity.Levels
                 return;
             }
             ladder.SetPositionAndRotation(floor.point,facing);
-            ladderTarget.enabled = true;
+            SetLadderCollisions(true);
             carryingLadder = false;
             explorer.SetPracticeGrip(HandGripKind.None);
             GameplayAudio.Play(ladder, GameplayAudio.Shared?.partInstall, .39f, 4f);
@@ -127,7 +128,13 @@ namespace EcoElectry.Unity.Levels
             carryingLadder = false;
             explorer.SetPracticeGrip(HandGripKind.None);
             ladder.SetPositionAndRotation(ladderStart,Quaternion.identity);
-            ladderTarget.enabled = true;
+            SetLadderCollisions(true);
+        }
+
+        private void SetLadderCollisions(bool active)
+        {
+            ladderTarget.enabled = active;
+            if (ladderSolid != null) ladderSolid.enabled = active;
         }
     }
 }

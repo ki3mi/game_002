@@ -17,6 +17,8 @@ Shader "Hidden/EcoElectry/CorridorSignal"
             float _ScareInterference;
             float _DarkSpecks;
             float _TelevisionSnow;
+            float _TelevisionSnowBlend;
+            float _TelevisionPowerOff;
 
             float Noise(float2 cell)
             {
@@ -39,7 +41,23 @@ Shader "Hidden/EcoElectry/CorridorSignal"
                     float snow = lerp(.045, .83, smoothstep(.28, .72, noise)) *
                         (.83 + .17 * step(.5, frac(pixel.y * .5)));
                     snow = lerp(.19, snow, _TelevisionSnow);
-                    return half4(snow, snow, snow, 1.0);
+                    if (_TelevisionPowerOff > 0.0)
+                    {
+                        float2 center = abs(uv - .5);
+                        float collapse = saturate(_TelevisionPowerOff / .62);
+                        float linePhase = saturate((_TelevisionPowerOff - .56) / .44);
+                        float height = lerp(.515, .0014, collapse * collapse);
+                        float width = lerp(.515, .0015, linePhase);
+                        float aperture = (1.0 - smoothstep(height, height + .001, center.y)) *
+                            (1.0 - smoothstep(width, width + .001, center.x));
+                        float phosphor = smoothstep(.53, .69, _TelevisionPowerOff) * (1.0 - linePhase);
+                        snow = aperture * lerp(snow * (1.0 - linePhase), .72, phosphor) *
+                            (1.0 - smoothstep(.87, 1.0, _TelevisionPowerOff));
+                    }
+                    if (_TelevisionSnowBlend >= 1.0)
+                        return half4(snow, snow, snow, 1.0);
+                    half4 picture = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
+                    return lerp(picture, half4(snow, snow, snow, 1.0), _TelevisionSnowBlend);
                 }
 
                 float phase = _Signal.z;

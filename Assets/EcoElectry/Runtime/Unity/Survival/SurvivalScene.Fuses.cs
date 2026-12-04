@@ -29,7 +29,22 @@ namespace EcoElectry.Unity.Survival
 
         private void SyncSpareVisibility()
         {
-            if (fuseSpare != null) fuseSpare.gameObject.SetActive(repair.Position(FuseRepair.SlotCount) == FusePosition.World);
+            if (fuseSpare != null) fuseSpare.gameObject.SetActive(repair.WorldSpareAvailable);
+        }
+
+        internal bool FieldFuseRepaired => repair == null || repair.Completed;
+        internal int FieldFusesMeasured => repair == null ? 0 : CountInstalledReadings();
+        internal string FieldFuseNextStep => repair == null ? "" : WorkbenchHint();
+
+        private int CountInstalledReadings()
+        {
+            int count = 0;
+            for (int position = 0; position < FuseRepair.SlotCount; position++)
+            {
+                int cartridge = repair.At((FusePosition)position);
+                if (cartridge >= 0 && repair.TryGetReading(cartridge,out bool conducts) && conducts) count++;
+            }
+            return count;
         }
 
         private static string RepairPrompt(FuseRepairInteractable.Kind kind) => kind switch
@@ -51,16 +66,19 @@ namespace EcoElectry.Unity.Survival
                     ShowRepairView(RepairView.Spares);
                     break;
                 case FuseRepairInteractable.Kind.Spare:
-                    if (!repair.TryCollectSpare())
-                    {
-                        Notify("Consulta la caja de repuestos en Limpieza.");
-                        return;
-                    }
-                    GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
-                    SyncSpareVisibility();
-                    Notify("Fusible guardado. Pulsa J para verlo.");
+                    StoreBoxSpare();
                     break;
             }
+        }
+
+        private void StoreBoxSpare()
+        {
+            if (!repair.TryStoreWorkshopSpare()) return;
+            GameplayAudio.Play(transform,GameplayAudio.Shared?.partPickup,.54f);
+            SyncSpareVisibility();
+            fieldEquipment?.SyncFieldFuses();
+            Notify("F-02 añadido al estuche. Cárgalo en el banco de la caja mural.");
+            if (repairView == RepairView.Spares) preview.ShowSpares(repairDefinition,false);
         }
 
         private void ShowRepairView(RepairView next)
@@ -73,11 +91,13 @@ namespace EcoElectry.Unity.Survival
             {
                 case RepairView.Box:
                     GetPreview().ShowFuseBox(repairDefinition, repair);
+                    fuseTools ??= new Levels.WorkshopCaseModels(12f);
+                    driverModel = fuseTools.Thumbnail(repairDefinition.Screwdriver,"destornillador");
                     repair.Meter.ContinuityReached -= PlayContinuityTone;
                     repair.Meter.ContinuityReached += PlayContinuityTone;
                     break;
                 case RepairView.Spares:
-                    GetPreview().ShowEmptySpares(repairDefinition);
+                    GetPreview().ShowSpares(repairDefinition,repair.WorldSpareAvailable);
                     break;
                 case RepairView.Inventory:
                     GetPreview().ShowSpareFuse(repairDefinition, repair.Spare);
@@ -191,6 +211,19 @@ namespace EcoElectry.Unity.Survival
                 repairFeedback = "";
             }
             else repairFeedback = "Retira la tapa para acceder al banco de pruebas.";
+        }
+
+        private void StageWorkshopFuse()
+        {
+            if (preview.IsMovingRepairPart) return;
+            if (repair.Position(FuseRepair.SlotCount) == FusePosition.World && !repair.TryUseWorkshopFuse())
+            {
+                repairFeedback = "Comprueba el fusible abierto con el multímetro antes de preparar el repuesto.";
+                return;
+            }
+            SyncSpareVisibility();
+            fieldEquipment?.SyncFieldFuses();
+            SelectFuse(FuseRepair.SlotCount);
         }
 
         private void MountFuse(int slot)

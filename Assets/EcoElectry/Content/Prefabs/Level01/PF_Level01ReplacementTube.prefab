@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4535151243343536209}
   - component: {fileID: 3545762467005903852}
+  - component: {fileID: 7392447978286878188}
   m_Layer: 0
   m_Name: PF_Level01ReplacementTube
   m_TagString: Untagged
@@ -54,6 +55,19 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.16, y: 0.067, z: 0.066}
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!114 &7392447978286878188
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2905646598976442081}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d383a0bb51837e04db9a865207886216, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Player.WorkshopHeldDimensions
+  holdEuler: {x: 3, y: 42, z: 20}
 --- !u!1001 &8296564207724826839
 PrefabInstance:
   m_ObjectHideFlags: 0

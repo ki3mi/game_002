@@ -1,11 +1,15 @@
 using EcoElectry.Application.Survival;
 using EcoElectry.Unity.Bootstrap;
+using EcoElectry.Unity.Levels;
 using UnityEngine;
 
 namespace EcoElectry.Unity.Survival
 {
     public sealed partial class SurvivalScene
     {
+        private WorkshopCaseModels fuseTools;
+        private Texture driverModel;
+
         private void DrawRepair()
         {
             GUI.enabled = !paused;
@@ -31,10 +35,11 @@ namespace EcoElectry.Unity.Survival
             float viewHeight = Mathf.Min(center.height - 86, center.width * 660 / 960);
             var scene = new Rect(center.x, center.y + Mathf.Max(0, (center.height - 86 - viewHeight) * .5f), center.width, viewHeight);
             MultimeterFace.Round(new Rect(center.x, center.y, center.width, center.height - 80),
-                new Color(.045f, .064f, .088f, .42f), 12);
+                MaintenanceUi.CaseTray, 12);
             GUI.DrawTexture(scene, preview.Texture, ScaleMode.StretchToFill, false);
 
-            float meterWidth = Mathf.Min(instrumentWidth, (height - 236) / 1.42f);
+            float driverHeight = Mathf.Clamp(height * .12f, 53f, 88f);
+            float meterWidth = Mathf.Min(instrumentWidth, (height - 214f - driverHeight) / 1.42f);
             var meter = new Rect(panel.x + pad, scene.y + 2, meterWidth, meterWidth * 1.42f);
             MeterMode selectedMode = meterFace.Draw(meter, repair.Meter, !paused && repair.SupplyCut);
             if (!paused && repair.SupplyCut) repair.Meter.SetMode(selectedMode);
@@ -43,17 +48,15 @@ namespace EcoElectry.Unity.Survival
 
             GUI.enabled = !paused && repair.SupplyCut && !repair.Completed && !preview.IsMovingRepairPart;
             float actions = meter.yMax + 13;
-            if (InspectionButton(new Rect(meter.x, actions, instrumentWidth, 40),
-                driverEquipped ? "Guardar destornillador" : "Equipar destornillador", !driverEquipped))
-            {
-                driverEquipped = !driverEquipped;
-                StowRepairProbes();
-                repairFeedback = "";
-            }
-            if (InspectionButton(new Rect(meter.x, actions + 46, instrumentWidth, 39), "Guardar puntas")) StowRepairProbes();
-            if (repair.Position(FuseRepair.SlotCount) == FusePosition.Inventory && !repair.CoverOn &&
-                InspectionButton(new Rect(meter.x, actions + 91, instrumentWidth, 39), "Repuesto al banco"))
-                SelectFuse(FuseRepair.SlotCount);
+            DrawDriver(new Rect(meter.x, actions, instrumentWidth, driverHeight));
+            if (InspectionButton(new Rect(meter.x, actions + driverHeight + 7, instrumentWidth, 35), "Guardar puntas")) StowRepairProbes();
+            if (!repair.CoverOn && repair.DiagnosedOpen >= 0 &&
+                (repair.Position(FuseRepair.SlotCount) == FusePosition.Inventory ||
+                 repair.Position(FuseRepair.SlotCount) == FusePosition.World && session.WorkshopFuseCount > 0) &&
+                InspectionButton(new Rect(meter.x, actions + driverHeight + 49, instrumentWidth, 35),
+                    repair.Position(FuseRepair.SlotCount) == FusePosition.World
+                    ? $"F-02 del estuche  ×{session.WorkshopFuseCount}" : "Repuesto al banco", true))
+                StageWorkshopFuse();
 
             GUI.enabled = !paused;
             if (!paused && preview.HandlePointer(scene, out var hit, heldProbe.HasValue)) InteractWithFuseBox(hit);
@@ -65,6 +68,22 @@ namespace EcoElectry.Unity.Survival
             if (GUI.Button(new Rect(center.xMax - 103, center.yMax - 29, 103, 24), "Centrar vista", MaintenanceUi.ButtonStyle))
                 preview.ResetView();
             DrawFuseSheet(sidebar);
+        }
+
+        private void DrawDriver(Rect tray)
+        {
+            if (driverModel == null) return;
+            Rect prop = new(tray.x + 8,tray.y,tray.width - 16,tray.height - 17);
+            bool hover = GUI.enabled && tray.Contains(Event.current.mousePosition);
+            if (hover || driverEquipped)
+                Paint(new Rect(tray.x + 4,tray.yMax - 1,tray.width - 8,1),Power);
+            GUI.DrawTexture(prop,driverModel,ScaleMode.ScaleToFit,true);
+            GUI.Label(new Rect(tray.x + 4,tray.yMax - 21,tray.width - 8,21),
+                driverEquipped ? "En mano · clic para guardar" : "Destornillador · clic para tomar",noteStyle);
+            if (!GUI.Button(tray,GUIContent.none,GUIStyle.none)) return;
+            driverEquipped = !driverEquipped;
+            StowRepairProbes();
+            repairFeedback = "";
         }
 
         private void DrawFuseTags(Rect scene)
@@ -173,7 +192,7 @@ namespace EcoElectry.Unity.Survival
 
             float sideWidth = Mathf.Clamp(panel.width * .31f, 174, 268);
             var model = new Rect(panel.x + 23, panel.y + 73, panel.width - sideWidth - 68, panel.height - 142);
-            MultimeterFace.Round(model, new Color(.045f, .064f, .088f, .42f), 12);
+            MultimeterFace.Round(model, MaintenanceUi.CaseTray, 12);
             float available = Mathf.Min(model.height, model.width * 660 / 960);
             float pictureWidth = available * 960 / 660;
             var picture = new Rect(model.center.x - pictureWidth * .5f, model.center.y - available * .5f, pictureWidth, available);
@@ -184,8 +203,13 @@ namespace EcoElectry.Unity.Survival
             GUI.Label(new Rect(model.x, model.yMax + 6, model.width, 26), "Arrastra para girar · Rueda para acercar", inspectionHint);
             if (InspectionButton(new Rect(model.x, panel.yMax - 45, 147, 35), "Centrar vista")) preview.ResetView();
             if (repairView == RepairView.Spares)
-                GUI.Label(note, repair.ClueRead ? $"La caja está vacía. {repairDefinition.Clue}" :
-                    "La caja está vacía. Diagnostica el fusible abierto para registrar la nota de reposición.", inspectionText);
+            {
+                GUI.Label(note, repair.WorldSpareAvailable
+                    ? "Fusible cerámico F-02. Se guarda en el bolsillo del estuche y se comprueba en el banco de la caja mural."
+                    : "Ya retiraste el F-02 de esta caja.", inspectionText);
+                if (repair.WorldSpareAvailable &&
+                    InspectionButton(new Rect(note.x,model.yMax-46,sideWidth,43),"Guardar F-02",true)) StoreBoxSpare();
+            }
             else
             {
                 GUI.Label(new Rect(note.x, note.y, note.width, 26), "Gira la pieza para leer la referencia impresa.", noteStyle);
@@ -228,7 +252,9 @@ namespace EcoElectry.Unity.Survival
             if (repair.ReadyToClose) return "Haz clic en la tapa retirada para cerrar la caja.";
             int open = repair.DiagnosedOpen;
             if (open >= 0 && repair.Position(FuseRepair.SlotCount) == FusePosition.World)
-                return $"Fusible abierto · {repair.Cartridges[open].Reference}. Revisa la caja de repuestos de Limpieza.";
+                return session.WorkshopFuseCount > 0
+                    ? $"Fusible abierto · {repair.Cartridges[open].Reference}. Carga un F-02 del estuche en el banco y mide su continuidad."
+                    : $"Fusible abierto · {repair.Cartridges[open].Reference}. Revisa la caja de repuestos de Limpieza.";
             if (repair.At(FusePosition.Bench) >= 0)
                 return "En continuidad, haz clic en cada punta y luego en un extremo distinto. Para montar, haz clic en su ranura vacía.";
             return "Haz clic en un fusible para llevarlo al banco de pruebas.";

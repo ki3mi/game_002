@@ -37,6 +37,42 @@ namespace EcoElectry.Tests.EditMode
         }
 
         [Test]
+        public void UsesCarriedFuseAtWorkbenchAfterDiagnosisWithoutReadingTheSupplyNote()
+        {
+            var session = NewSession();
+            session.AddWorkshopFuses(3);
+            var repair = Create(session);
+            Assert.That(repair.TryUseWorkshopFuse(), Is.False);
+            session.CutSupply();
+            Open(repair);
+            Assert.That(repair.TryUseWorkshopFuse(), Is.False);
+            Measure(repair, 1, MeterDisplay.OpenCircuit);
+            Assert.That(repair.ClueRead, Is.False);
+            Assert.That(repair.TryUseWorkshopFuse(), Is.True);
+            Assert.That(session.WorkshopFuseCount, Is.EqualTo(2));
+            Assert.That(repair.TryUseWorkshopFuse(), Is.False);
+            Measure(repair, 3, MeterDisplay.Continuity);
+            Assert.That(repair.TryMount(1), Is.EqualTo(FuseMountResult.Mounted));
+        }
+
+        [Test]
+        public void RecoveredSpareEntersSharedStockExactlyOnce()
+        {
+            var session = NewSession();
+            session.CutSupply();
+            var repair = Create(session);
+            Open(repair);
+            Measure(repair, 1, MeterDisplay.OpenCircuit);
+            Assert.That(repair.ReadClue());
+            Assert.That(repair.TryStoreWorkshopSpare());
+            Assert.That(repair.WorldSpareAvailable, Is.False);
+            Assert.That(repair.TryStoreWorkshopSpare(), Is.False);
+            Assert.That(session.WorkshopFuseCount, Is.EqualTo(1));
+            Assert.That(repair.TryUseWorkshopFuse());
+            Assert.That(session.WorkshopFuseCount, Is.Zero);
+        }
+
+        [Test]
         public void CutSupplyIsRequiredAndInvalidContactsNeverRegisterAReading()
         {
             SurvivalSession session = NewSession();

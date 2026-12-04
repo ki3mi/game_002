@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using EcoElectry.Unity.Survival;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -13,6 +15,12 @@ namespace EcoElectry.Unity.Bootstrap
         public static readonly Color32 Green = new(118, 132, 119, 255);
         public static readonly Color32 Brass = new(225, 191, 125, 255);
         public static readonly Color32 Muted = new(199, 203, 190, 255);
+        internal static readonly Color32 CaseShell = new(26, 32, 39, 165);
+        internal static readonly Color32 CaseRim = new(172, 174, 168, 112);
+        internal static readonly Color32 CaseLining = new(20, 24, 30, 205);
+        internal static readonly Color32 CaseTray = new(89, 98, 110, 51);
+        internal static readonly Color32 CaseSeam = new(200, 200, 184, 67);
+        private static readonly Regex KeyHint = new(@"\[[A-Za-z]+(?:/[A-Za-z]+)*\]", RegexOptions.Compiled);
         private static GUIStyle actionStyle;
         private static GUIStyle keyStyle;
         private static GUIStyle buttonStyle;
@@ -161,6 +169,18 @@ namespace EcoElectry.Unity.Bootstrap
             GUI.color = previous;
         }
 
+        internal static string FormatKeyHints(string text) =>
+            KeyHint.Replace(text, "<color=#E1BF7D><b>$0</b></color>");
+
+        internal static void DrawCaseSurface(Rect rect)
+        {
+            MultimeterFace.Round(rect, CaseRim, 17);
+            MultimeterFace.Round(new Rect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2),
+                CaseLining, 16);
+            MultimeterFace.Round(new Rect(rect.x + 2, rect.y + 2, rect.width - 4, rect.height - 4),
+                CaseShell, 15);
+        }
+
         internal static void ShadowLabel(Rect rect, string value, GUIStyle style)
         {
             Color color = GUI.contentColor;
@@ -200,21 +220,24 @@ namespace EcoElectry.Unity.Bootstrap
 
         public static void DrawAction(string prompt)
         {
-            actionStyle ??= new GUIStyle(GUI.skin.label) { fontSize = 15, alignment = TextAnchor.MiddleLeft };
+            if (string.IsNullOrWhiteSpace(prompt)) return;
+            actionStyle ??= new GUIStyle(GUI.skin.label) { fontSize = 15, alignment = TextAnchor.MiddleLeft, richText = true };
             keyStyle ??= new GUIStyle(actionStyle) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             actionStyle.normal.textColor = Paper;
             keyStyle.normal.textColor = Brass;
 
-            string action = prompt.StartsWith("[E] ") ? prompt.Substring(4) :
-                prompt.StartsWith("E ") ? prompt.Substring(2).TrimStart(' ', '·', '-') : prompt;
+            if (prompt.StartsWith("E ")) prompt = "[E] " + prompt.Substring(2).TrimStart(' ', '·', '-');
+            Match keyMatch = KeyHint.Match(prompt);
+            string keyText = keyMatch.Success && keyMatch.Index == 0 ? keyMatch.Value : "";
+            string action = FormatKeyHints(prompt.Substring(keyText.Length).TrimStart());
             float scale = Mathf.Clamp(Screen.height / 770f, .85f, 1.6f);
-            float width = actionStyle.CalcSize(new GUIContent(action)).x + 43f;
+            float keyWidth = keyText.Length == 0 ? 0f : keyStyle.CalcSize(new GUIContent(keyText)).x + 6f;
+            float width = actionStyle.CalcSize(new GUIContent(action)).x + keyWidth;
             Matrix4x4 previous = GUI.matrix;
             GUI.matrix = previous * Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             var panel = new Rect((Screen.width / scale - width) * .5f, Screen.height / scale * .5f + 24f, width, 35f);
-            var key = new Rect(panel.x, panel.y + 5, 27, 25);
-            ShadowLabel(key, "[E]", keyStyle);
-            ShadowLabel(new Rect(panel.x + 32, panel.y, width - 32, 35), action, actionStyle);
+            if (keyWidth > 0) ShadowLabel(new Rect(panel.x,panel.y,keyWidth - 3f,35), keyText, keyStyle);
+            ShadowLabel(new Rect(panel.x + keyWidth, panel.y, width - keyWidth, 35), action, actionStyle);
             GUI.matrix = previous;
         }
     }
