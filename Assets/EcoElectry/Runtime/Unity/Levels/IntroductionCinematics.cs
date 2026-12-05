@@ -271,7 +271,7 @@ namespace EcoElectry.Unity.Levels
         private void LateUpdate()
         {
             if (guilleCall == null) return;
-            if (cheatsOpen)
+            if (cheatsOpen || workshopTutorial?.IsPaused == true)
             {
                 if (vhs != null) induction.Tick(vhs,training,guilleCall,true);
                 return;

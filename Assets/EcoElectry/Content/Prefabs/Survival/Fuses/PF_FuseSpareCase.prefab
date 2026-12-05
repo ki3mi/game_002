@@ -13,7 +13,7 @@ GameObject:
   - component: {fileID: 4782863155959973860}
   - component: {fileID: 1232845304001497587}
   m_Layer: 0
-  m_Name: "REPOSICI\xD3N\nAULA 105"
+  m_Name: "REVISAR\nCASILLEROS"
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -91,7 +91,7 @@ TextMesh:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 69815952965781774}
-  m_Text: "REPOSICI\xD3N\nAULA 105"
+  m_Text: "REVISAR\nCASILLEROS"
   m_OffsetZ: 0
   m_CharacterSize: 0.0038
   m_LineSpacing: 1

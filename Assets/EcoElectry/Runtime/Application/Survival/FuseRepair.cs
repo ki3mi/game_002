@@ -128,12 +128,7 @@ namespace EcoElectry.Application.Survival
             return FuseMountResult.Mounted;
         }
 
-        public bool ReadClue()
-        {
-            if (DiagnosedOpen < 0) return false;
-            ClueRead = true;
-            return true;
-        }
+        public void ReadClue() => ClueRead = true;
 
         public bool TryCollectSpare()
         {

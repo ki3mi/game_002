@@ -22,8 +22,13 @@ namespace EcoElectry.Unity.Survival
         private void OnGUI()
         {
             if (!IsReady || explorer.PrologueControlsRestricted ||
-                externalMenu || explorer.IsImageMenuOpen || (tutorialMode && !tutorialStarted) ||
+                explorer.IsImageMenuOpen || (tutorialMode && !tutorialStarted && !paused) ||
                 gameObject.scene != UnityEngine.SceneManagement.SceneManager.GetActiveScene()) return;
+            if (externalMenu)
+            {
+                fieldEquipment?.DrawInventoryPage();
+                return;
+            }
             PrepareStyles();
             if (session.IsDefeated || loading)
             {
@@ -42,6 +47,20 @@ namespace EcoElectry.Unity.Survival
             }
             if (!Inspecting) DrawStatus();
             if (paused) DrawPause();
+        }
+
+        internal bool HasFieldMap => corridorMaintenance != null;
+        internal void SelectFieldLedger(bool revisions) => corridorMaintenance?.SelectLedger(revisions);
+        internal void OpenFieldMap(bool revisions) => fieldEquipment?.OpenMap(revisions);
+
+        internal void DrawInventoryPage(Levels.WorkshopToolCase menu)
+        {
+            if (menu.ReadingSupplyNote)
+            {
+                if (DrawSupplyNoteReader("‹  Documentos  [Esc]")) menu.CloseDocument();
+            }
+            else if (menu.ActiveTab == Levels.WorkshopToolCase.Tab.Map)
+                corridorMaintenance?.DrawInventoryMap(menu.ContentViewport);
         }
 
         private void PrepareStyles()
@@ -76,9 +95,9 @@ namespace EcoElectry.Unity.Survival
             if (workshopCameraEquipped || !tutorialMode && corridorMaintenance == null) DrawBatteryStatus(bottom,margin);
             if (tutorialMode)
             {
-                string task = !tutorialMounted ? "I  Estuche · selecciona la linterna para montar la batería." :
+                string task = !tutorialMounted ? "Tab  Estuche · selecciona la linterna para montar la batería." :
                     !tutorialLightTried ? "F  Prueba la linterna." :
-                    tutorialTasks ? "F: luz · I: baterías · E: inspecciona una caja del estante" : "J  Tareas del taller";
+                    tutorialTasks ? "F: luz · Tab: baterías · E: inspecciona una caja del estante" : "J  Tareas del taller";
                 MaintenanceUi.ShadowLabel(new Rect(margin, workshopCameraEquipped ? bottom - 28 : bottom + 54, 467, 27), task, labelStyle);
             }
 
@@ -103,7 +122,7 @@ namespace EcoElectry.Unity.Survival
                 MaintenanceUi.ShadowLabel(new Rect(29, bottom - 31, 355, 25),
                     MaintenanceUi.FormatKeyHints(repair.Completed ? "[J]  Caja de fusibles reparada" : "[J]  Caja de fusibles"), labelStyle);
             }
-            string prompt = aimedRepair != null ? RepairPrompt(aimedRepair.Type) :
+            string prompt = aimedRepair != null ? RepairPrompt(aimedRepair) :
                 aimedBattery != null && aimedBattery.Available ? "E  Recoger batería" :
                 aimedCase != null ? "E  Inspeccionar caja" : !string.IsNullOrEmpty(aimedPart) ? "E  Inspeccionar repuesto" : null;
             if (prompt == null) return;
@@ -130,8 +149,8 @@ namespace EcoElectry.Unity.Survival
                 Paint(new Rect(battery.xMax, battery.y + 3, 2, 4), Muted);
             }
             MaintenanceUi.ShadowLabel(new Rect(margin, bottom + 56, 260, 25),MaintenanceUi.FormatKeyHints(
-                tutorialMode || fieldEquipment != null ? "[F] Luz    [I] Estuche" :
-                    $"[F] Luz    [I] Repuestos ({session.Inventory.Count})"), labelStyle);
+                tutorialMode || fieldEquipment != null ? "[F] Luz    [Tab] Estuche" :
+                    $"[F] Luz    [Tab] Repuestos ({session.Inventory.Count})"), labelStyle);
         }
 
         private void DrawAction(string prompt)
@@ -221,7 +240,7 @@ namespace EcoElectry.Unity.Survival
         private void DrawPause()
         {
             var row = MaintenanceUi.PauseTitle("Turno en pausa");
-            if (MaintenanceUi.PauseLink(row, "Continuar  [P]")) SetPaused(false);
+            if (MaintenanceUi.PauseLink(row, "Continuar  [Esc]")) SetPaused(false);
             row.y += 53;
             if (continuationScene.Length > 0)
             {

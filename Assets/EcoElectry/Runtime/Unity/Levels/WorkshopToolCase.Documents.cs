@@ -21,8 +21,8 @@ namespace EcoElectry.Unity.Levels
         private readonly Text[] stripNumbers = new Text[StripLength], stripCaptions = new Text[StripLength];
         private readonly Image[] stripSelections = new Image[StripLength];
         private readonly Text[] instructions = new Text[3], instructionNumbers = new Text[3];
-        private RectTransform album, manual;
-        private Button albumButton, manualButton, albumBack, manualBack, previousPhoto, nextPhoto, previousPage, nextPage;
+        private RectTransform album, manual, documentIndex;
+        private Button manualButton, noteButton, manualBack, previousPhoto, nextPhoto, previousPage, nextPage;
         private RawImage photograph, sheetPaper, manualPhoto;
         private WorkshopManualIllustration manualDiagram, annexWear;
         private Text albumMessage, photoCount, photoCaption, photoIndexTitle, photoInfo;
@@ -32,27 +32,32 @@ namespace EcoElectry.Unity.Levels
 
         private void BuildDocuments()
         {
-            manualButton = Control(caseBody,"Manual técnico",634,619,220,49,false,ShowManual);
-            albumButton = Control(caseBody,"Álbum de evidencias",869,619,241,49,false,ShowAlbum);
+            documentIndex = Place(caseBody, "Índice de documentos", 44, 35, 1268, 620);
+            Label(documentIndex, "Documentos del turno", 24, 509, 635, 78, 44, Paper, print:true);
+            Area(documentIndex, "Línea del índice", 24, 504, 619, 1, Seam);
+            manualButton = Control(documentIndex, "Manual técnico", 24, 418, 616, 66, false, ShowManual);
+            noteButton = Control(documentIndex, "Nota de la caja de repuestos", 24, 338, 616, 66, false, ReadSupplyNote);
             BuildAlbum();
             BuildManual();
+            HideDocuments();
         }
 
-        private RectTransform DocumentCover(string title,out Button back)
+        private RectTransform DocumentCover(string title)
         {
             const int width = 1240, height = 720;
-            var surface = MaintenanceUi.Rect(root,title,new Vector2(.5f,.5f),-width/2,-height/2,width,height);
+            const float scale = .89f;
+            var surface = Place(caseBody, title, (1356 - width * scale) * .5f, 23, width, height);
+            surface.localScale = Vector3.one * scale;
             Cut(surface,0,0,width,height,21,Shell);
             Cut(surface,0,0,width,height,21,Rim,1.7f);
             Area(surface,"Costura del lomo",24,27,2,666,Seam);
             Label(surface,title,54,641,775,58,46,Paper,print:true);
-            back = Control(surface,"Volver al estuche  [Esc]",931,646,260,45,false,() => CloseDocument());
             return surface;
         }
 
         private void BuildAlbum()
         {
-            album = DocumentCover("Álbum de evidencias",out albumBack);
+            album = DocumentCover("Álbum de evidencias");
             Label(album,"Registro fotográfico M-01",57,599,289,38,26,Paper,print:true);
             Area(album,"Regla del índice",57,595,275,1,Seam);
             photoIndexTitle = Label(album,"",57,537,278,54,20,Muted);
@@ -88,7 +93,8 @@ namespace EcoElectry.Unity.Levels
 
         private void BuildManual()
         {
-            manual = DocumentCover("Manual técnico",out manualBack);
+            manual = DocumentCover("Manual técnico");
+            manualBack = Control(manual, "‹  Documentos  [Esc]", 931, 646, 260, 45, false, ShowDocumentIndex);
             var page = Place(manual,"Papel del manual",49,100,1140,518);
             sheetPaper = MaintenanceUi.Fill(page,"Papel de la orden de mantenimiento").gameObject.AddComponent<RawImage>();
             sheetPaper.texture = Resources.Load<Texture2D>("WorkshopUi/OrdenPapel");
@@ -147,9 +153,7 @@ namespace EcoElectry.Unity.Levels
         {
             evidence = WorkshopEvidence.Read();
             stripOffset = 0;
-            caseBody.gameObject.SetActive(false);
             album.gameObject.SetActive(true);
-            EventSystem.current?.SetSelectedGameObject(albumBack.gameObject);
             ShowPhoto(0);
         }
 
@@ -207,7 +211,7 @@ namespace EcoElectry.Unity.Levels
                 confirmed.Add(frame.Subject);
                 manualPages.Add((WorkshopManual.Appendix(frame.Subject),frame));
             }
-            caseBody.gameObject.SetActive(false);
+            documentIndex.gameObject.SetActive(false);
             manual.gameObject.SetActive(true);
             EventSystem.current?.SetSelectedGameObject(manualBack.gameObject);
             ShowPage(pageIndex);
@@ -249,15 +253,42 @@ namespace EcoElectry.Unity.Levels
 
         internal bool CloseDocument()
         {
-            bool wasAlbum = album.gameObject.activeSelf;
-            if (!wasAlbum && !manual.gameObject.activeSelf) return false;
+            if (!ReadingSupplyNote && !manual.gameObject.activeSelf) return false;
+            ShowDocumentIndex();
+            return true;
+        }
+
+        private void ReadSupplyNote()
+        {
+            if (!owner.HasSupplyNote) return;
+            ReadingSupplyNote = true;
+            documentIndex.gameObject.SetActive(false);
+            caseBody.gameObject.SetActive(false);
+            inventoryShade.enabled = false;
+            EventSystem.current?.SetSelectedGameObject(null);
+        }
+
+        private void ShowDocumentIndex()
+        {
+            HideDocuments();
+            noteButton.gameObject.SetActive(owner.HasSupplyNote);
+            documentIndex.gameObject.SetActive(true);
+            EventSystem.current?.SetSelectedGameObject(manualButton.gameObject);
+        }
+
+        private void HideDocuments()
+        {
             ClearPhoto();
             ClearManualPhoto();
             album.gameObject.SetActive(false);
             manual.gameObject.SetActive(false);
-            caseBody.gameObject.SetActive(true);
-            if (Visible) EventSystem.current?.SetSelectedGameObject((wasAlbum ? albumButton : manualButton).gameObject);
-            return true;
+            documentIndex.gameObject.SetActive(false);
+            if (ReadingSupplyNote)
+            {
+                caseBody.gameObject.SetActive(true);
+                inventoryShade.enabled = true;
+            }
+            ReadingSupplyNote = false;
         }
 
         private static void FitPhoto(RawImage image,Texture2D texture,float w,float h)

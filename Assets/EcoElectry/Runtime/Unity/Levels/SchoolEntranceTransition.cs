@@ -41,13 +41,6 @@ namespace EcoElectry.Unity.Levels
                 GuideTo(supplies, "Suministros", "Recoge la batería de la caja de suministros.");
                 return;
             }
-            int missing = training.MissingDepartureFuses;
-            if (missing > 0)
-            {
-                GuideTo(training.NextDepartureFuse, "Fusibles F-02",
-                    $"Recoge los fusibles F-02 del estante ({3 - missing}/3).");
-                return;
-            }
             if (door == null || left == null || right == null)
             {
                 guide.ShowInstruction("Dirígete a la entrada principal del colegio.");

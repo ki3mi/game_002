@@ -220,8 +220,8 @@ namespace EcoElectry.Unity.Bootstrap
                     ControlRow(sheet, 464, "W A S D  /  RATÓN", "Caminar y mirar");
                     ControlRow(sheet, 405, "MAYÚS  /  E", "Correr e interactuar");
                     ControlRow(sheet, 346, "W A S D  /  E", "Conducir y responder la llamada");
-                    ControlRow(sheet, 287, "F  /  I", "Linterna y compartimento");
-                    ControlRow(sheet, 228, "P  /  B", "Pausa e imagen, según el nivel");
+                    ControlRow(sheet, 287, "F  /  TAB", "Linterna e inventario");
+                    ControlRow(sheet, 228, "ESC  /  B", "Pausa e imagen, según el nivel");
                     ControlRow(sheet, 169, "H", "Marcar el descanso de escalera");
                     break;
                 case Page.Credits:

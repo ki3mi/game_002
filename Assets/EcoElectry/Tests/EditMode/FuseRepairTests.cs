@@ -61,9 +61,11 @@ namespace EcoElectry.Tests.EditMode
             var session = NewSession();
             session.CutSupply();
             var repair = Create(session);
+            repair.ReadClue();
+            Assert.That(repair.ClueRead, Is.True);
+            Assert.That(repair.DiagnosedOpen, Is.EqualTo(-1));
             Open(repair);
             Measure(repair, 1, MeterDisplay.OpenCircuit);
-            Assert.That(repair.ReadClue());
             Assert.That(repair.TryStoreWorkshopSpare());
             Assert.That(repair.WorldSpareAvailable, Is.False);
             Assert.That(repair.TryStoreWorkshopSpare(), Is.False);
@@ -113,7 +115,8 @@ namespace EcoElectry.Tests.EditMode
             Assert.That(repair.DiagnosedOpen, Is.EqualTo(1));
             Assert.That(repair.TryMount(1), Is.EqualTo(FuseMountResult.Open));
             Assert.That(repair.TryCollectSpare(), Is.False);
-            Assert.That(repair.ReadClue(), Is.True);
+            repair.ReadClue();
+            Assert.That(repair.ClueRead, Is.True);
             repair.Meter.StoreProbes();
             Assert.That(repair.Meter.Display, Is.EqualTo(MeterDisplay.NoContact));
             Assert.That(Create(session), Is.SameAs(repair));

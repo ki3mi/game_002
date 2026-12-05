@@ -209,14 +209,13 @@ namespace EcoElectry.Unity.Levels
             if (InventoryOpen)
             {
                 recorder?.Tick(false,radioAcquired);
-                if (keys?.iKey.wasPressedThisFrame == true ||
-                    (keys?.escapeKey.wasPressedThisFrame == true && !toolCase.CloseDocument())) SetInventory(false);
+                NavigateInventory(keys);
                 return;
             }
             bool walking = explorer.CanReach && !survival.BlocksExplorerInput && !explorer.IsImageMenuOpen;
             recorder?.Tick(walking,radioAcquired);
             if (!walking) return;
-            if (keys?.iKey.wasPressedThisFrame == true && !survival.ClosedWorkshopInspectionThisFrame) SetInventory(true);
+            if (keys?.tabKey.wasPressedThisFrame == true && !survival.ClosedWorkshopInspectionThisFrame) SetInventory(true);
             if (keys?.cKey.wasPressedThisFrame == true && radioAcquired)
             {
                 survival.ShowWorkshopNotice("Control M-01 · Recibido. Continúa por el canal de mantenimiento.");
@@ -347,19 +346,6 @@ namespace EcoElectry.Unity.Levels
         };
 
         internal bool InventoryOpen => toolCase?.Visible == true;
-        private int collectedDepartureFuses;
-        private WorkshopInventoryPickup[] departureStock;
-        internal int MissingDepartureFuses => Mathf.Max(0, 3 - collectedDepartureFuses);
-        internal Transform NextDepartureFuse
-        {
-            get
-            {
-                departureStock ??= GetComponentsInChildren<WorkshopInventoryPickup>(true);
-                foreach (var pickup in departureStock)
-                    if (pickup.DepartureSupply && pickup.isActiveAndEnabled) return pickup.transform;
-                return null;
-            }
-        }
 
         internal void Tick(Camera view, IntroductionWaypoint guide, bool allowInput)
         {
@@ -407,9 +393,7 @@ namespace EcoElectry.Unity.Levels
             Keyboard keys = Keyboard.current;
             if (InventoryOpen)
             {
-                if (keys?.iKey.wasPressedThisFrame == true ||
-                    (keys?.escapeKey.wasPressedThisFrame == true && !toolCase.CloseDocument()))
-                    SetInventory(false);
+                NavigateInventory(keys);
                 guide.Hide();
                 return;
             }
@@ -423,7 +407,7 @@ namespace EcoElectry.Unity.Levels
                 guide.Hide();
                 return;
             }
-            if (keys?.iKey.wasPressedThisFrame == true && !survival.ClosedWorkshopInspectionThisFrame)
+            if (keys?.tabKey.wasPressedThisFrame == true && !survival.ClosedWorkshopInspectionThisFrame)
             {
                 SetInventory(true);
                 station.PreviewPlacement(null, false);
@@ -468,7 +452,7 @@ namespace EcoElectry.Unity.Levels
                     Mark(survival.UncollectedFlashlight,"Linterna","Recoge la linterna con E.");
                     break;
                 case WorkshopStep.Batteries:
-                    Instruct("Pulsa I, selecciona la linterna y abre su compartimento.");
+                    Instruct("Pulsa Tab, selecciona la linterna y abre su compartimento.");
                     break;
                 case WorkshopStep.TestFlashlight:
                     Instruct("Pulsa F para encender la linterna.");
@@ -482,7 +466,7 @@ namespace EcoElectry.Unity.Levels
                     break;
                 case WorkshopStep.Isolate:
                     if (!station.PracticeIsolated) Mark(station.Cabinet(0),"Diferencial","Baja el diferencial del garito.");
-                    else Instruct("Pulsa I, selecciona el interruptor y pulsa Equipar.");
+                    else Instruct("Pulsa Tab, selecciona el interruptor y pulsa Equipar.");
                     break;
                 case WorkshopStep.Restore:
                     Mark(station.Cabinet(0),"Riel de práctica",station.TrainingModuleInstalled ? "Restablece el diferencial y las luces." :
@@ -547,7 +531,6 @@ namespace EcoElectry.Unity.Levels
                 return;
             }
             if (definition.ItemId == "fusible-f02") survival.AddWorkshopFuses(pickup.Quantity);
-            if (pickup.DepartureSupply) collectedDepartureFuses += pickup.Quantity;
             GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup,.5f);
         }
 
@@ -635,7 +618,7 @@ namespace EcoElectry.Unity.Levels
             else if (!survival.WorkshopBatteriesMounted)
             {
                 guide.Hide();
-                guide.ShowInstruction("Pulsa I y selecciona la linterna para montar la batería.");
+                guide.ShowInstruction("Pulsa Tab y selecciona la linterna para montar la batería.");
             }
             else if (!survival.WorkshopLightTried)
             {
@@ -693,7 +676,44 @@ namespace EcoElectry.Unity.Levels
                 MaintenanceUi.DrawAction("Restablece la luz");
         }
 
-        internal void SetInventory(bool open)
+        internal bool HasSupplyNote => survival.HasSupplyNote;
+        internal bool HasFieldMap => survival.HasFieldMap;
+        internal string TurnObjective => !survival.WorkshopBatteriesMounted ? "Monta las baterías de la linterna." :
+            !survival.WorkshopLightTried ? "Prueba la linterna con F." :
+            !completed ? "Completa la inducción y comprueba los tableros del taller." :
+            !survival.CollectedDepartureBattery ? "Recoge la batería de reserva en la caja de suministros." :
+            "Dirígete a la entrada principal del colegio.";
+
+        internal void OpenMap(bool ledger)
+        {
+            survival.SelectFieldLedger(ledger);
+            if (InventoryOpen) toolCase.SelectTab(WorkshopToolCase.Tab.Map);
+            else SetInventory(true, WorkshopToolCase.Tab.Map);
+        }
+
+        internal void DrawInventoryPage()
+        {
+            if (InventoryOpen) survival.DrawInventoryPage(toolCase);
+        }
+
+        private void NavigateInventory(Keyboard keys)
+        {
+            var pad = Gamepad.current;
+            if (keys?.tabKey.wasPressedThisFrame == true)
+                SetInventory(false);
+            else if (keys?.escapeKey.wasPressedThisFrame == true || pad?.buttonEast.wasPressedThisFrame == true)
+            {
+                if (!toolCase.CloseDocument()) SetInventory(false);
+            }
+            else if (keys?.qKey.wasPressedThisFrame == true || pad?.leftShoulder.wasPressedThisFrame == true)
+                toolCase.CycleTab(-1);
+            else if (keys?.eKey.wasPressedThisFrame == true || pad?.rightShoulder.wasPressedThisFrame == true)
+                toolCase.CycleTab(1);
+            else if (keys?.mKey.wasPressedThisFrame == true || keys?.jKey.wasPressedThisFrame == true)
+                OpenMap(keys.jKey.wasPressedThisFrame);
+        }
+
+        internal void SetInventory(bool open, WorkshopToolCase.Tab tab = WorkshopToolCase.Tab.Equipment)
         {
             if (toolCase == null && !open) return;
             toolCase ??= new WorkshopToolCase(transform, this);
@@ -705,7 +725,7 @@ namespace EcoElectry.Unity.Levels
                     equip: () => survival.SetWorkshopFlashlightHeld(!survival.WorkshopFlashlightHeld));
             }
             survival.SetExternalMenu(open);
-            toolCase.SetVisible(open);
+            toolCase.SetVisible(open, tab);
         }
 
         internal void OpenFlashlight()

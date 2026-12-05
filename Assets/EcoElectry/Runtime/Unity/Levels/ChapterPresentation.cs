@@ -22,9 +22,7 @@ namespace EcoElectry.Unity.Levels
         private Camera view;
         private Transform landing;
         private float hintUntil;
-        private float previousTimeScale = 1f;
         private bool routeVisible;
-        private bool paused;
         private GUIStyle routeHint;
 
         internal static ChapterPresentation Attach(Transform parent)
@@ -106,11 +104,7 @@ namespace EcoElectry.Unity.Levels
             }
 
             if (explorer == null || explorer.IsImageMenuOpen || explorer.IsUsingSurvivalMenu) return;
-            var keys = Keyboard.current;
-            if (keys?.pKey.wasPressedThisFrame == true || (paused && keys?.escapeKey.wasPressedThisFrame == true))
-                SetPaused(!paused);
-            if (paused || guide == null) return;
-            if (keys?.hKey.wasPressedThisFrame == true) routeVisible = !routeVisible;
+            if (guide != null && Keyboard.current?.hKey.wasPressedThisFrame == true) routeVisible = !routeVisible;
         }
 
         private void LateUpdate()
@@ -118,7 +112,7 @@ namespace EcoElectry.Unity.Levels
             if (guide == null || landing == null) return;
             Vector3 offset = landing.position - explorer.transform.position;
             if (offset.sqrMagnitude < 3.25f) routeVisible = false;
-            if (routeVisible && !paused && !explorer.IsImageMenuOpen && !explorer.IsUsingSurvivalMenu)
+            if (routeVisible && !explorer.IsImageMenuOpen && !explorer.IsUsingSurvivalMenu)
                 guide.ShowMarker(view, landing.position + Vector3.up * .65f, $"Descanso de escalera · {Mathf.CeilToInt(offset.magnitude)} m");
             else guide.Hide();
         }
@@ -126,38 +120,12 @@ namespace EcoElectry.Unity.Levels
         private void OnGUI()
         {
             if (explorer == null || explorer.IsImageMenuOpen || explorer.IsUsingSurvivalMenu) return;
-            if (!paused)
+            if (guide != null && Time.unscaledTime < hintUntil && !showing)
             {
-                if (guide != null && Time.unscaledTime < hintUntil && !showing)
-                {
-                    routeHint ??= new GUIStyle(GUI.skin.label) { fontSize = 17, alignment = TextAnchor.MiddleLeft };
-                    routeHint.normal.textColor = Paper;
-                    ShadowLabel(new Rect(30, Screen.height - 130, 385, 30), "[H]  Marcar el descanso de escalera", routeHint);
-                }
-                return;
+                routeHint ??= new GUIStyle(GUI.skin.label) { fontSize = 17, alignment = TextAnchor.MiddleLeft };
+                routeHint.normal.textColor = Paper;
+                ShadowLabel(new Rect(30, Screen.height - 130, 385, 30), "[H]  Marcar el descanso de escalera", routeHint);
             }
-
-            var row = PauseTitle("Turno en pausa");
-            if (PauseLink(row, "Continuar  [P]")) SetPaused(false);
-            row.y += 53;
-            if (PauseLink(row, "Volver al menú principal"))
-            {
-                SetPaused(false);
-                SceneManager.LoadSceneAsync(SceneUtility.GetBuildIndexByScenePath(CampaignBootstrap.StartupScene));
-            }
-        }
-
-        private void SetPaused(bool value)
-        {
-            paused = value;
-            if (paused) previousTimeScale = Time.timeScale;
-            Time.timeScale = paused ? 0 : previousTimeScale;
-            HorrorCorridorExplorer.SetCursorLocked(!paused);
-        }
-
-        private void OnDisable()
-        {
-            if (paused) SetPaused(false);
         }
 
         private void OnDestroy()

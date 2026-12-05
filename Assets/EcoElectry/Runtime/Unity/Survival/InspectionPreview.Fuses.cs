@@ -108,20 +108,15 @@ namespace EcoElectry.Unity.Survival
             foreach (TextMesh label in part.GetComponentsInChildren<TextMesh>()) label.text = fuse.Reference;
         }
 
-        public void ShowSpares(FuseRepairDefinition definition,bool hasSpare)
+        public void ShowSpares(FuseRepairDefinition definition)
         {
             BeginModel(false);
             Transform caseModel = Spawn(definition.Spares, model);
             caseModel.localScale = Vector3.one * 5.35f;
             caseModel.localPosition = new Vector3(0, -.52f, 0);
-            caseModel.Find("Tapa").localRotation = Quaternion.Euler(111, 0, 0);
-            if (hasSpare)
-            {
-                Transform cartridge = Spawn(definition.Fuse, model);
-                cartridge.SetLocalPositionAndRotation(new Vector3(-.28f,-.15f,-.08f),Quaternion.Euler(0f,0f,-9f));
-                cartridge.localScale = Vector3.one * .86f;
-                foreach (TextMesh label in cartridge.GetComponentsInChildren<TextMesh>()) label.text = "F-02";
-            }
+            var latch = caseModel.Find("Tapa/Cierre").GetComponent<MeshRenderer>();
+            Bounds bounds = latch.GetComponent<MeshFilter>().sharedMesh.bounds;
+            HitBox(latch.transform, bounds.center, bounds.size * 1.25f, new Hit(TargetKind.Latch));
             Rotate(new Vector2(-8, -21));
         }
 

@@ -1,3 +1,4 @@
+using System.Linq;
 using EcoElectry.Application.Survival;
 using EcoElectry.Unity.Player;
 using UnityEngine;
@@ -6,12 +7,14 @@ namespace EcoElectry.Unity.Survival
 {
     public sealed partial class SurvivalScene
     {
-        private enum RepairView { None, Box, Spares, Journal, Inventory }
+        private enum RepairView { None, Box, Spares, Note, Journal, Inventory }
 
         [SerializeField] private FuseRepairDefinition repairDefinition;
-        [SerializeField] private FuseRepairInteractable fuseSpare;
+        [SerializeField] private FuseRepairInteractable spareCase;
+        [SerializeField] private FuseSearchDrawer[] fuseDrawers;
 
         private FuseRepair repair;
+        private FuseRepairInteractable fuseSpare;
         private FuseRepairInteractable aimedRepair;
         private RepairView repairView;
         private bool driverEquipped;
@@ -24,12 +27,28 @@ namespace EcoElectry.Unity.Survival
         {
             if (repairDefinition == null) return;
             repair = repairDefinition.Enter(session);
-            SyncSpareVisibility();
+            if (repair.ClueRead) spareCase?.OpenSupplyCase();
+            PlaceClassroomFuses();
         }
 
-        private void SyncSpareVisibility()
+        private void PlaceClassroomFuses()
         {
-            if (fuseSpare != null) fuseSpare.gameObject.SetActive(repair.WorldSpareAvailable);
+            if (fuseDrawers == null || fuseDrawers.Length == 0) return;
+
+            // A scene reload keeps the hiding places for the current run.
+            var random = new System.Random(SurvivalRun.FuseSearchSeed);
+            var workingDrawer = fuseDrawers[random.Next(fuseDrawers.Length)];
+            if (repair.WorldSpareAvailable) fuseSpare = workingDrawer.PlaceFuse(repairDefinition, damaged: false);
+
+            var classrooms = fuseDrawers.Where(drawer => drawer.transform.parent != workingDrawer.transform.parent)
+                .GroupBy(drawer => drawer.transform.parent).Select(group => group.ToArray()).ToList();
+            for (int i = 0; i < 3 && classrooms.Count > 0; i++)
+            {
+                int room = random.Next(classrooms.Count);
+                var drawers = classrooms[room];
+                drawers[random.Next(drawers.Length)].PlaceFuse(repairDefinition, damaged: true);
+                classrooms.RemoveAt(room);
+            }
         }
 
         internal bool FieldFuseRepaired => repair == null || repair.Completed;
@@ -47,10 +66,13 @@ namespace EcoElectry.Unity.Survival
             return count;
         }
 
-        private static string RepairPrompt(FuseRepairInteractable.Kind kind) => kind switch
+        private string RepairPrompt(FuseRepairInteractable target) => target.Type switch
         {
             FuseRepairInteractable.Kind.Box => "E  Inspeccionar caja de fusibles",
-            FuseRepairInteractable.Kind.Spares => "E  Abrir caja de repuestos",
+            FuseRepairInteractable.Kind.Spares => repair.ClueRead ? "E  Leer nota de repuestos" : "E  Inspeccionar caja de repuestos",
+            FuseRepairInteractable.Kind.Drawer => target.GetComponent<FuseSearchDrawer>().IsOpen
+                ? "E  Cerrar casillero" : "E  Abrir casillero",
+            FuseRepairInteractable.Kind.DamagedSpare => "E  Examinar fusible",
             _ => "E  Recoger fusible de repuesto"
         };
 
@@ -62,23 +84,36 @@ namespace EcoElectry.Unity.Survival
                     ShowRepairView(RepairView.Box);
                     break;
                 case FuseRepairInteractable.Kind.Spares:
-                    repair.ReadClue();
-                    ShowRepairView(RepairView.Spares);
+                    ShowRepairView(repair.ClueRead ? RepairView.Note : RepairView.Spares);
+                    break;
+                case FuseRepairInteractable.Kind.Drawer:
+                    target.GetComponent<FuseSearchDrawer>().Toggle();
+                    break;
+                case FuseRepairInteractable.Kind.DamagedSpare:
+                    Notify("El casquillo está desprendido. Este fusible está dañado.");
                     break;
                 case FuseRepairInteractable.Kind.Spare:
-                    StoreBoxSpare();
+                    if (target == fuseSpare && repair.TryStoreWorkshopSpare())
+                    {
+                        explorer.ShowHeldItem(target.gameObject);
+                        GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
+                        target.gameObject.SetActive(false);
+                        fieldEquipment?.SyncFieldFuses();
+                        Notify("F-02 añadido al estuche. Cárgalo en el banco de la caja mural.");
+                    }
                     break;
             }
         }
 
-        private void StoreBoxSpare()
+        internal bool HasSupplyNote => repair?.ClueRead == true;
+
+        private void OpenSpareCaseLatch()
         {
-            if (!repair.TryStoreWorkshopSpare()) return;
-            GameplayAudio.Play(transform,GameplayAudio.Shared?.partPickup,.54f);
-            SyncSpareVisibility();
-            fieldEquipment?.SyncFieldFuses();
-            Notify("F-02 añadido al estuche. Cárgalo en el banco de la caja mural.");
-            if (repairView == RepairView.Spares) preview.ShowSpares(repairDefinition,false);
+            if (repairView != RepairView.Spares) return;
+            repair.ReadClue();
+            spareCase.OpenSupplyCase();
+            GameplayAudio.Play(spareCase.transform, GameplayAudio.Shared?.door, .22f, 4f);
+            ShowRepairView(RepairView.Note);
         }
 
         private void ShowRepairView(RepairView next)
@@ -97,7 +132,7 @@ namespace EcoElectry.Unity.Survival
                     repair.Meter.ContinuityReached += PlayContinuityTone;
                     break;
                 case RepairView.Spares:
-                    GetPreview().ShowSpares(repairDefinition,repair.WorldSpareAvailable);
+                    GetPreview().ShowSpares(repairDefinition);
                     break;
                 case RepairView.Inventory:
                     GetPreview().ShowSpareFuse(repairDefinition, repair.Spare);
@@ -221,7 +256,6 @@ namespace EcoElectry.Unity.Survival
                 repairFeedback = "Comprueba el fusible abierto con el multímetro antes de preparar el repuesto.";
                 return;
             }
-            SyncSpareVisibility();
             fieldEquipment?.SyncFieldFuses();
             SelectFuse(FuseRepair.SlotCount);
         }

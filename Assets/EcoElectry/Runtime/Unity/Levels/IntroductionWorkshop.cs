@@ -39,25 +39,6 @@ namespace EcoElectry.Unity.Levels
             AddCase(rack, material, "TUBOS", "Caja de tubos",
                 "Tubos y difusores para luminarias del colegio.");
 
-            var stock = new GameObject("Caja de fusibles");
-            stock.transform.SetParent(rack, false);
-            stock.transform.localPosition = new Vector3(0.52f, 0.858f, -0.12f);
-            Material body = rack.Find("Caja de REPUESTOS")?.GetComponent<Renderer>()?.sharedMaterial;
-            StockPart(stock.transform, "Caja", PrimitiveType.Cube, new Vector3(0f, 0.055f, 0f),
-                new Vector3(0.52f, 0.11f, 0.29f), body);
-            WorkshopItemDefinition fuse = Resources.Load<WorkshopItemDefinition>("WorkshopUi/FuseF02");
-            if (fuse != null && fuse.Visual != null)
-            {
-                for (int i = 0; i < 3; i++)
-                {
-                    GameObject pickup = DisplayModel(fuse.DisplayName, fuse.Visual, stock.transform,
-                        new Vector3((i-1)*.15f,.109f,0f),.17f,90f);
-                    BoxCollider target = pickup.GetComponent<BoxCollider>();
-                    if (target == null) continue;
-                    target.size = new Vector3(.10f,.075f,.185f);
-                    pickup.AddComponent<WorkshopInventoryPickup>().Configure(fuse, departureSupply: true);
-                }
-            }
             Inspect(storage.Find("TableroDistribucion"),
                 "Cuadro eléctrico · Distribuye la alimentación hacia los circuitos del colegio.");
             Inspect(storage.Find("Carrete de cable"), "Carrete · Reserva de conductor para reparaciones de cableado.");

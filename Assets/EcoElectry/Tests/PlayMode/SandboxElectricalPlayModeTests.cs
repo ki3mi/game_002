@@ -14,7 +14,7 @@ namespace EcoElectry.Tests.PlayMode
 {
     public sealed class SandboxElectricalPlayModeTests
     {
-        private const string ScenePath = "Assets/EcoElectry/Content/Scenes/SandboxElectrical.unity";
+        private const string ScenePath = "Assets/EcoElectry/Content/Scenes/Development/SandboxElectrical.unity";
         private SandboxElectricalRoot sandbox;
 
         [UnitySetUp]

@@ -29,7 +29,7 @@ namespace EcoElectry.Unity.Levels
                 "Pulsa C para comunicarte por radio. En el visor, B abre el ajuste de la señal de la cámara.",
                 "Pulsa K para guardar una imagen. Encontrarás el fotograma en el álbum del estuche."),
             new("Linterna y baterías","Alojamientos de batería con la tapa levantada",Plate.Batteries,
-                "Pulsa I, elige la linterna y abre el compartimento. Coloca los repuestos en A y B.",
+                "Pulsa Tab, elige la linterna y abre el compartimento. Coloca los repuestos en A y B.",
                 "Selecciona tensión continua en el multímetro. Usa las puntas para comparar la carga de las baterías.",
                 "Confirma el montaje antes de salir. F equipa la linterna guardada y enciende o apaga el haz."),
             new("Aislar el circuito","Seccionador · Ramales · Estado de servicio",Plate.Circuits,

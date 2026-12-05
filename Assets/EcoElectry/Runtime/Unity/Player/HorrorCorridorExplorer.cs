@@ -87,6 +87,8 @@ namespace EcoElectry.Unity.Player
         internal bool CanReach => isActiveAndEnabled && view != null && view.isActiveAndEnabled && Time.timeScale > 0f &&
             Cursor.lockState == CursorLockMode.Locked && !IsImageMenuOpen && !IsUsingSurvivalMenu && !IsPrologueOpening;
         internal bool IsImageMenuOpen => brightness?.IsOpen == true;
+        private int imageMenuClosedFrame = -1;
+        internal bool ClosedImageMenuThisFrame => imageMenuClosedFrame == Time.frameCount;
         internal Camera WorkshopView => view;
         internal bool OnWorkshopLadder { get; set; }
 
@@ -262,6 +264,7 @@ namespace EcoElectry.Unity.Player
                 if (brightnessPressed || escapePressed)
                 {
                     brightness.Close();
+                    imageMenuClosedFrame = Time.frameCount;
                     SetCursorLocked(true);
                 }
                 return;
@@ -277,7 +280,7 @@ namespace EcoElectry.Unity.Player
                 return;
             }
 
-            if (escapePressed) SetCursorLocked(false);
+            if (escapePressed && survival?.UsesPauseMenu != true) SetCursorLocked(false);
             else if (Mouse.current?.leftButton.wasPressedThisFrame == true) SetCursorLocked(true);
             if (!PrologueControlsRestricted && toggleLight.WasPressedThisFrame())
             {

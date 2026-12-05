@@ -8,12 +8,14 @@ namespace EcoElectry.Unity.Survival
         private static SurvivalSession current;
         private static bool supplyCut;
         internal static bool SupplyCut => supplyCut || current?.SupplyCut == true;
+        internal static int FuseSearchSeed { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         internal static void StartNew()
         {
             current = null;
             supplyCut = false;
+            FuseSearchSeed = Random.Range(0, int.MaxValue);
             Levels.WorkshopTraining.ClearEquipment();
         }
 

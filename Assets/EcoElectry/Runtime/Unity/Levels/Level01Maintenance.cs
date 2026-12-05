@@ -42,7 +42,7 @@ namespace EcoElectry.Unity.Levels
         private Level01Fixture trackedFixture;
         private float scanProgress;
         private int CarriedTubes => survival.FieldTubeCount;
-        private bool hasSeenControl, mapOpen, journalOpen, leavingLevel;
+        private bool hasSeenControl, journalOpen, leavingLevel;
         private string actionPrompt;
         private string objectiveText;
         private Transform objectiveTarget;
@@ -81,15 +81,6 @@ namespace EcoElectry.Unity.Levels
             foreach (Level01Fixture fixture in fixtures) fixture.Tick(Time.time, explorer.Eyes.position);
             if (AdvanceAttack()) return;
             Keyboard keys = Keyboard.current;
-            if (mapOpen)
-            {
-                if (keys?.escapeKey.wasPressedThisFrame == true ||
-                    keys != null && (journalOpen ? keys.jKey.wasPressedThisFrame : keys.mKey.wasPressedThisFrame)) SetMap(false);
-                else if (keys?.mKey.wasPressedThisFrame == true) journalOpen = false;
-                else if (keys?.jKey.wasPressedThisFrame == true) journalOpen = true;
-                return;
-            }
-
             if (workingFixture != null)
             {
                 TickTubeWork(keys?.escapeKey.wasPressedThisFrame == true);
@@ -112,13 +103,12 @@ namespace EcoElectry.Unity.Levels
             DiscoverFloor();
             if (keys?.mKey.wasPressedThisFrame == true)
             {
-                SetMap(true);
+                survival.OpenFieldMap(false);
                 return;
             }
             if (keys?.jKey.wasPressedThisFrame == true)
             {
-                SetMap(true);
-                journalOpen = true;
+                survival.OpenFieldMap(true);
                 return;
             }
 
@@ -340,16 +330,8 @@ namespace EcoElectry.Unity.Levels
             }
         }
 
-        private void SetMap(bool open)
-        {
-            mapOpen = open;
-            journalOpen = false;
-            observed = null;
-            scanProgress = 0f;
-            waypoint.Hide();
-            survival.SetExternalMenu(open);
-            SetHudVisible(!open);
-        }
+        internal void SelectLedger(bool revisions) => journalOpen = revisions;
+        internal bool HandlesEscape => workingFixture != null || workingCable != null || attackTime >= 0f;
 
         private bool ExitReady
         {

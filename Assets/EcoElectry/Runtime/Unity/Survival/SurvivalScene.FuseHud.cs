@@ -14,6 +14,7 @@ namespace EcoElectry.Unity.Survival
         {
             GUI.enabled = !paused;
             if (repairView == RepairView.Box) DrawFuseWorkbench();
+            else if (repairView == RepairView.Note) DrawLooseSupplyNote();
             else DrawRepairNotes();
             GUI.enabled = true;
         }
@@ -180,7 +181,7 @@ namespace EcoElectry.Unity.Survival
                         $"Usar F-02 del estuche ({session.WorkshopFuseCount})", MaintenanceUi.ButtonStyle) &&
                     repair.TryUseWorkshopFuse())
                 {
-                    SyncSpareVisibility();
+                    fieldEquipment?.SyncFieldFuses();
                     ShowRepairView(RepairView.Inventory);
                     return;
                 }
@@ -197,18 +198,19 @@ namespace EcoElectry.Unity.Survival
             float pictureWidth = available * 960 / 660;
             var picture = new Rect(model.center.x - pictureWidth * .5f, model.center.y - available * .5f, pictureWidth, available);
             GUI.DrawTexture(picture, preview.Texture, ScaleMode.StretchToFill, false);
-            if (!paused) preview.HandlePointer(picture, out _);
+            if (!paused && preview.HandlePointer(picture, out var hit) && repairView == RepairView.Spares &&
+                hit.Kind == InspectionPreview.TargetKind.Latch)
+            {
+                OpenSpareCaseLatch();
+                return;
+            }
             var note = new Rect(model.xMax + 24, model.y + 47, sideWidth, 160);
-            GUI.Label(new Rect(note.x, model.y, sideWidth, 38), repairView == RepairView.Spares ? "Contenido" : "Referencia", titleStyle);
+            GUI.Label(new Rect(note.x, model.y, sideWidth, 38), repairView == RepairView.Spares ? "Cerradura" : "Referencia", titleStyle);
             GUI.Label(new Rect(model.x, model.yMax + 6, model.width, 26), "Arrastra para girar · Rueda para acercar", inspectionHint);
             if (InspectionButton(new Rect(model.x, panel.yMax - 45, 147, 35), "Centrar vista")) preview.ResetView();
             if (repairView == RepairView.Spares)
             {
-                GUI.Label(note, repair.WorldSpareAvailable
-                    ? "Fusible cerámico F-02. Se guarda en el bolsillo del estuche y se comprueba en el banco de la caja mural."
-                    : "Ya retiraste el F-02 de esta caja.", inspectionText);
-                if (repair.WorldSpareAvailable &&
-                    InspectionButton(new Rect(note.x,model.yMax-46,sideWidth,43),"Guardar F-02",true)) StoreBoxSpare();
+                GUI.Label(note, "Haz clic en la cerradura de la caja para abrirla.", inspectionText);
             }
             else
             {
@@ -254,7 +256,8 @@ namespace EcoElectry.Unity.Survival
             if (open >= 0 && repair.Position(FuseRepair.SlotCount) == FusePosition.World)
                 return session.WorkshopFuseCount > 0
                     ? $"Fusible abierto · {repair.Cartridges[open].Reference}. Carga un F-02 del estuche en el banco y mide su continuidad."
-                    : $"Fusible abierto · {repair.Cartridges[open].Reference}. Revisa la caja de repuestos de Limpieza.";
+                    : $"Fusible abierto · {repair.Cartridges[open].Reference}. " +
+                        (repair.ClueRead ? "Busca el repuesto en los casilleros de las aulas." : "Revisa la caja de repuestos de Limpieza.");
             if (repair.At(FusePosition.Bench) >= 0)
                 return "En continuidad, haz clic en cada punta y luego en un extremo distinto. Para montar, haz clic en su ranura vacía.";
             return "Haz clic en un fusible para llevarlo al banco de pruebas.";

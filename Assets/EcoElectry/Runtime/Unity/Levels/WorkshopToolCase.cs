@@ -14,6 +14,8 @@ namespace EcoElectry.Unity.Levels
 {
     internal sealed partial class WorkshopToolCase
     {
+        internal enum Tab { Equipment, Documents, Evidence, Map }
+
         private static readonly Color Rim = MaintenanceUi.CaseRim;
         private static readonly Color Shell = MaintenanceUi.CaseShell;
         private static readonly Color Lining = MaintenanceUi.CaseLining;
@@ -24,10 +26,13 @@ namespace EcoElectry.Unity.Levels
         private static readonly Color Muted = MaintenanceUi.Muted;
 
         private readonly WorkshopTraining owner;
-        private readonly RectTransform root, pockets, detail, caseBody;
+        private readonly RectTransform root, pockets, detail, caseBody, equipment, map;
+        private readonly Button[] tabs = new Button[4];
+        private readonly Image[] tabMarks = new Image[4];
         private readonly Button close, equip, inspect;
         private readonly Text equipLabel, name, status, help;
         private readonly RawImage modelView;
+        private readonly Image inventoryShade;
         private readonly Dictionary<string, Image> selections = new(StringComparer.Ordinal);
         private readonly WorkshopCaseModels models = new();
         private EventSystem ownedInput;
@@ -35,26 +40,51 @@ namespace EcoElectry.Unity.Levels
         private string lastSelected;
 
         internal bool Visible => root.gameObject.activeSelf;
+        internal Tab ActiveTab { get; private set; }
+        internal bool ReadingSupplyNote { get; private set; }
+        internal Rect ContentViewport
+        {
+            get
+            {
+                Vector2 corner = RectTransformUtility.WorldToScreenPoint(null, caseBody.TransformPoint(new Vector3(40, 30)));
+                Vector2 topRight = RectTransformUtility.WorldToScreenPoint(null, caseBody.TransformPoint(new Vector3(1316, 667)));
+                return Rect.MinMaxRect(corner.x, Screen.height - topRight.y, topRight.x, Screen.height - corner.y);
+            }
+        }
 
         internal WorkshopToolCase(Transform parent, WorkshopTraining owner)
         {
             this.owner = owner;
             root = MaintenanceUi.CanvasFor(parent, "Estuche del turno", 70, interactive: true);
-            MaintenanceUi.Tint(MaintenanceUi.Fill(root, "Penumbra"), new Color(.025f, .034f, .048f, .26f));
-            caseBody = MaintenanceUi.Rect(root, "Maletín de mantenimiento", new Vector2(.5f, .5f), -678, -350, 1356, 700);
-            Cut(caseBody, 0, 0, 1356, 700, 25, Shell);
-            Cut(caseBody, 0, 0, 1356, 700, 25, Rim, 1.7f);
+            inventoryShade = MaintenanceUi.Tint(MaintenanceUi.Fill(root, "Penumbra"), new Color(.025f, .034f, .048f, .26f));
+            caseBody = MaintenanceUi.Rect(root, "Maletín de mantenimiento", new Vector2(.5f, .5f), -678, -410, 1356, 820);
+            Cut(caseBody, 0, 0, 1356, 820, 25, Shell);
+            Cut(caseBody, 0, 0, 1356, 820, 25, Rim, 1.7f);
 
-            Label(caseBody, "Estuche de mantenimiento", 44, 617, 584, 56, 45, Paper, print: true);
-            close = Control(caseBody, "Cerrar  [I / Esc]", 1126, 619, 183, 49, false, () => owner.SetInventory(false));
+            Label(caseBody, "Estuche de mantenimiento", 44, 738, 600, 59, 45, Paper, print: true);
+            close = Control(caseBody, "Cerrar  [Tab / Esc]", 1103, 745, 206, 49, false, () => owner.SetInventory(false));
+            string[] captions = { "Equipo", "Documentos", "Evidencias", "Mapa y misiones" };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                Tab tab = (Tab)i;
+                tabs[i] = Control(caseBody, captions[i], 44 + i * 254, 682, 239, 48, false, () => SelectTab(tab));
+                tabMarks[i] = Area(tabs[i].transform, "Pestaña activa", 10, 1, 219, 3, Brass);
+            }
+            Label(caseBody, "Q / E", 1119, 680, 188, 50, 23, Muted, align: TextAnchor.MiddleRight);
+            Area(caseBody, "Refuerzo de la bisagra", 38, 674, 1280, 2, Seam);
             BuildDocuments();
-            Area(caseBody, "Refuerzo de la bisagra", 38, 603, 1280, 2, Seam);
-            Area(caseBody, "Marca izquierda", 97, 601, 93, 3, Brass);
+            map = Place(caseBody, "Mapa y misiones", 44, 35, 1268, 620);
+            if (!owner.HasFieldMap)
+            {
+                Label(map, "Misiones", 28, 520, 465, 62, 41, Paper, print: true);
+                mapObjective = Label(map, "", 30, 405, 990, 86, 26, Paper);
+            }
 
-            pockets = Place(caseBody, "Bandejas", 34, 56, 803, 530);
-            detail = Place(caseBody, "Ficha de la pieza", 869, 52, 441, 536);
-            Area(caseBody, "Divisor cosido", 850, 66, 2, 506, Seam);
-            Label(caseBody, "Elige una pieza para examinarla o equiparla.", 45, 19, 782, 30, 20, Muted);
+            equipment = Place(caseBody, "Equipo", 0, 39, 1356, 610);
+            pockets = Place(equipment, "Bandejas", 34, 56, 803, 530);
+            detail = Place(equipment, "Ficha de la pieza", 869, 52, 441, 536);
+            Area(equipment, "Divisor cosido", 850, 66, 2, 506, Seam);
+            Label(equipment, "Elige una pieza para examinarla o equiparla.", 45, 19, 782, 30, 20, Muted);
 
             var viewer = Cut(detail, 0, 247, 441, 283, 17, Tray);
             Area(viewer, "Base de la pieza", 32, 16, 377, 1, Seam);
@@ -79,12 +109,14 @@ namespace EcoElectry.Unity.Levels
             root.gameObject.SetActive(false);
         }
 
-        internal void SetVisible(bool visible)
+        private Text mapObjective;
+
+        internal void SetVisible(bool visible, Tab tab = Tab.Equipment)
         {
             root.gameObject.SetActive(visible);
             if (!visible)
             {
-                CloseDocument();
+                HideDocuments();
                 return;
             }
             if (EventSystem.current == null && ownedInput == null)
@@ -93,8 +125,31 @@ namespace EcoElectry.Unity.Levels
                 host.transform.SetParent(root.parent, false);
                 ownedInput = host.GetComponent<EventSystem>();
             }
-            Refresh();
+            SelectTab(tab);
         }
+
+        internal void SelectTab(Tab tab)
+        {
+            HideDocuments();
+            ActiveTab = tab;
+            for (int i = 0; i < tabMarks.Length; i++)
+                tabMarks[i].enabled = i == (int)tab;
+            equipment.gameObject.SetActive(tab == Tab.Equipment);
+            map.gameObject.SetActive(tab == Tab.Map);
+            EventSystem.current?.SetSelectedGameObject(tabs[(int)tab].gameObject);
+            switch (tab)
+            {
+                case Tab.Equipment: Refresh(); break;
+                case Tab.Documents: ShowDocumentIndex(); break;
+                case Tab.Evidence: ShowAlbum(); break;
+                case Tab.Map:
+                    if (mapObjective != null) mapObjective.text = owner.TurnObjective;
+                    break;
+            }
+        }
+
+        internal void CycleTab(int step) =>
+            SelectTab((Tab)(((int)ActiveTab + step + tabs.Length) % tabs.Length));
 
         private void Refresh()
         {
@@ -106,9 +161,10 @@ namespace EcoElectry.Unity.Levels
             selections.Clear();
             var items = owner.Inventory.Items.ToArray();
             Button first = null;
+            WorkshopItemSize[] groups = { WorkshopItemSize.Wearable, WorkshopItemSize.Sleeve, WorkshopItemSize.Pocket };
             for (int i = 0; i < 3; i++)
             {
-                WorkshopItemSize size = (WorkshopItemSize)i;
+                WorkshopItemSize size = groups[i];
                 string caption = size == WorkshopItemSize.Pocket ? "Bolsillo" :
                     size == WorkshopItemSize.Sleeve ? "Fundas" : "Equipo personal";
                 int capacity = owner.Inventory.Capacity(size);
@@ -139,7 +195,7 @@ namespace EcoElectry.Unity.Levels
                     image.raycastTarget = false;
                     string shortName = item.Id switch
                     {
-                        "baterias" => "Repuesto",
+                        "baterias" => "Batería",
                         "proteccion-2" => "Botas",
                         "camara" => "Cámara",
                         _ => item.Label

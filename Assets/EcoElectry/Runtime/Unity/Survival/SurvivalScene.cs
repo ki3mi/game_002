@@ -57,6 +57,8 @@ namespace EcoElectry.Unity.Survival
 
         internal bool IsReady => isActiveAndEnabled && explorer != null && explorer.isActiveAndEnabled && session != null;
         internal bool BlocksExplorerInput => IsReady && (externalMenu || paused || loading || session.IsDefeated || Inspecting);
+        internal bool UsesPauseMenu => IsReady && flashlightMode != FlashlightMode.Prologue;
+        internal bool IsPaused => paused;
         internal Transform UncollectedFlashlight => !equipped && workshopFlashlight != null ? workshopFlashlight.transform : null;
         internal bool WorkshopLightOn => WorkshopFlashlightHeld && session?.HasBeam == true;
         internal bool WorkshopFlashlightHeld => equipped && flashlightHeld;
@@ -170,7 +172,6 @@ namespace EcoElectry.Unity.Survival
             SkipWorkshopFlashlight();
             if (session.RequestedOn) session.ToggleFlashlight();
             if (session.Inventory.Count == 0) session.TryCollect(new BatteryCell("level00/tutorial/reserva",1));
-            if (session.WorkshopFuseCount < 3) session.AddWorkshopFuses(3 - session.WorkshopFuseCount);
         }
 
         private void OnEnable()
@@ -194,6 +195,11 @@ namespace EcoElectry.Unity.Survival
 
         private void OnDestroy()
         {
+            if (softPaper != null)
+            {
+                softPaper.Release();
+                Destroy(softPaper);
+            }
             fieldEquipment?.RetainEquipment();
             preview?.Dispose();
             fuseTools?.Dispose();
@@ -219,27 +225,31 @@ namespace EcoElectry.Unity.Survival
 
         private void Update()
         {
+            bool hadExternalMenu = externalMenu;
             fieldEquipment?.TickFieldEquipment();
             if (!IsReady || explorer.PrologueControlsRestricted ||
-                externalMenu || (tutorialMode && !tutorialStarted) || loading || session.IsDefeated ||
-                explorer.IsImageMenuOpen || gameObject.scene != SceneManager.GetActiveScene())
+                hadExternalMenu || externalMenu || loading || session.IsDefeated ||
+                explorer.IsImageMenuOpen || explorer.ClosedImageMenuThisFrame ||
+                gameObject.scene != SceneManager.GetActiveScene())
                 return;
 
             var keyboard = Keyboard.current;
-            if (flashlightMode == FlashlightMode.Survival && keyboard?.pKey.wasPressedThisFrame == true)
+            bool escape = keyboard?.escapeKey.wasPressedThisFrame == true;
+            if (escape && Inspecting && !paused)
+            {
+                CloseInspection();
+                return;
+            }
+            if (UsesPauseMenu && (escape || keyboard?.pKey.wasPressedThisFrame == true) &&
+                (paused || Time.timeScale > 0f && corridorMaintenance?.HandlesEscape != true))
             {
                 SetPaused(!paused);
                 return;
             }
 
-            if (paused || Time.timeScale <= 0) return;
+            if (paused || Time.timeScale <= 0 || tutorialMode && !tutorialStarted) return;
             if (tutorialMode && !Inspecting && keyboard?.jKey.wasPressedThisFrame == true)
                 tutorialTasks = !tutorialTasks;
-            if (keyboard?.escapeKey.wasPressedThisFrame == true && Inspecting)
-            {
-                CloseInspection();
-                return;
-            }
 
             if (repair != null && (corridorMaintenance == null || repairView != RepairView.None) &&
                 keyboard?.jKey.wasPressedThisFrame == true && !session.IsInspecting && openCase == null)
@@ -252,7 +262,7 @@ namespace EcoElectry.Unity.Survival
 
             if ((tutorialMode || fieldEquipment != null) && !session.IsInspecting) return;
             if (!equipped || openCase != null || !string.IsNullOrEmpty(inspectedPart) || repairView != RepairView.None ||
-                keyboard?.iKey.wasPressedThisFrame != true) return;
+                keyboard?.tabKey.wasPressedThisFrame != true) return;
             if (session.IsInspecting)
             {
                 if (tutorialMode || fieldEquipment != null) closedWorkshopInspectionAt = Time.frameCount;
@@ -300,6 +310,7 @@ namespace EcoElectry.Unity.Survival
             aimedFlashlight = !equipped && workshopFlashlight != null && hit.transform.IsChildOf(workshopFlashlight.transform);
             if (tutorialMode && equipped) aimedPart = hit.collider.GetComponentInParent<WorkshopInspection>()?.Description;
             bool repairTarget = aimedRepair != null && aimedRepair.Definition == repairDefinition && repair != null;
+            if (!repairTarget) aimedRepair = null;
             if (repairTarget || aimedFlashlight || equipped &&
                 (aimedBattery != null && aimedBattery.Available || aimedCase != null || !string.IsNullOrEmpty(aimedPart)))
                 explorer.FocusHand(hit.transform, hit.point);
@@ -309,8 +320,7 @@ namespace EcoElectry.Unity.Survival
                 var target = aimedRepair;
                 explorer.InteractWithHand(() =>
                 {
-                    if (!CanUse(target)) return;
-                    if (target.Type == FuseRepairInteractable.Kind.Spare) explorer.ShowHeldItem(target.gameObject);
+                    if (!CanUse(target) || !explorer.CanReach) return;
                     InteractRepairWorld(target);
                 });
             }
@@ -368,7 +378,7 @@ namespace EcoElectry.Unity.Survival
             GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
             workshopFlashlight.SetActive(false);
             session.TryCollect(new BatteryCell("level00/linterna/repuesto", 1.0));
-            Notify("Linterna recogida. Pulsa I para abrir el estuche.");
+            Notify("Linterna recogida. Pulsa Tab para abrir el estuche.");
         }
 
         internal void InspectWorkshopFlashlight()

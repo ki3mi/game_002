@@ -8,7 +8,7 @@ equipo	7.83	Las instrucciones de seguridad piden que registremos las incidencias
 equipo	10.41	Y sí, hay otro motivo para llevar la cámara. Lo dejaremos para otro día. Quédate en el canal y guarda lo que veas.
 indumentaria	9.55	En el banco de al lado tienes guantes, casco y calzado de seguridad. Mira cada pieza y pulsa E para ponértela.
 indumentaria	9.55	En la esquina hay un espejo para revisar que llevas las tres piezas. Si falta alguna, vuelve al banco por ella.
-linterna	14.28	Recoge también la linterna de la mesa. Con I abres el estuche. Las baterías van en el bolsillo, las herramientas medianas en sus fundas y el equipo voluminoso va en el cuerpo.
+linterna	14.28	Recoge también la linterna de la mesa. Con Tab abres el estuche. Las baterías van en el bolsillo, las herramientas medianas en sus fundas y el equipo voluminoso va en el cuerpo.
 linterna	11.27	Selecciona la linterna en el estuche para abrir el compartimento. Coloca el repuesto en el alojamiento libre y confirma cuando estén montadas las dos baterías.
 linterna	7.83	El multímetro te permite comparar la carga. Cuando cierres el compartimento, pulsa F para probar la linterna.
 secundario	11.27	En la pared hay tres tableros. Empieza por el más pequeño. Una palanca corta todo el interior y la otra corta las luces de acceso.

@@ -134,40 +134,31 @@ namespace EcoElectry.Unity.Levels
         private void OnGUI()
         {
             if (attackTime >= 0f) { DrawGameOver(); return; }
-            if (!mapOpen)
-            {
-                if (hud != null && hud.gameObject.activeInHierarchy)
-                    MaintenanceUi.DrawAction(interactionHint);
-                return;
-            }
+            if (hud != null && hud.gameObject.activeInHierarchy)
+                MaintenanceUi.DrawAction(interactionHint);
+        }
+
+        internal void DrawInventoryMap(Rect viewport)
+        {
             PrepareMapStyle();
             Matrix4x4 saved = GUI.matrix;
-            float scale = Mathf.Min(Screen.width / 1220f, Screen.height / 780f);
-            GUI.matrix = Matrix4x4.TRS(new Vector3((Screen.width - 1140f * scale) * .5f,
-                (Screen.height - 704f * scale) * .5f),Quaternion.identity,Vector3.one * scale);
-            MaintenanceUi.Paint(new Rect(-Screen.width / scale,-Screen.height / scale,3 * Screen.width / scale,
-                3 * Screen.height / scale),new Color(.01f,.017f,.026f,.50f));
-            Rect page = new(0,0,1140,704);
-            MaintenanceUi.DrawCaseSurface(page);
-            GUI.Label(new Rect(30,21,861,62),journalOpen ? "Cuaderno de turno" : "Mapa de mantenimiento",mapTitle);
-            if (LedgerLink(new Rect(33,84,164,28),"[M] Mapa",!journalOpen)) journalOpen = false;
-            if (LedgerLink(new Rect(212,84,164,28),"[J] Revisiones",journalOpen)) journalOpen = true;
-            if (GUI.Button(new Rect(953,39,149,43),"Cerrar  [Esc]",MaintenanceUi.ButtonStyle))
-            {
-                SetMap(false);
-                GUI.matrix = saved;
-                return;
-            }
-            Rule(new Rect(32,121,1076,1),Trace);
-            Rule(new Rect(758,143,1,493),Trace);
-            if (journalOpen) DrawTurnLedger(new Rect(43,146,680,484));
-            else DrawPlan(new Rect(40,143,681,503));
-            DrawJobList(new Rect(784,148,321,486));
-            Rule(new Rect(32,650,1076,1),Trace);
-            GUI.Label(new Rect(36,663,704,30),journalOpen
+            const float width = 1190, height = 615;
+            float scale = Mathf.Min(viewport.width / width, viewport.height / height);
+            GUI.matrix = Matrix4x4.TRS(new Vector3(viewport.center.x - width * scale * .5f,
+                viewport.center.y - height * scale * .5f), Quaternion.identity, Vector3.one * scale);
+            GUI.Label(new Rect(30,0,861,62),journalOpen ? "Cuaderno de turno" : "Mapa de mantenimiento",mapTitle);
+            if (LedgerLink(new Rect(33,66,164,28),"[M] Mapa",!journalOpen)) journalOpen = false;
+            if (LedgerLink(new Rect(212,66,164,28),"[J] Revisiones",journalOpen)) journalOpen = true;
+            Rule(new Rect(32,103,1126,1),Trace);
+            Rule(new Rect(768,122,1,442),Trace);
+            if (journalOpen) DrawTurnLedger(new Rect(43,125,698,425));
+            else DrawPlan(new Rect(40,122,695,442));
+            DrawJobList(new Rect(794,126,355,416));
+            Rule(new Rect(32,570,1126,1),Trace);
+            GUI.Label(new Rect(36,578,714,30),journalOpen
                 ? "Selecciona una avería para seguirla en el pasillo."
                 : "Trazo negro  Pared    ·    Arco  Puerta    ·    Círculo rojo  Avería    ·    Chinche  Tu posición",mapNote);
-            GUI.Label(new Rect(787,663,310,30),$"Estuche    {CarriedTubes:00} tubos    ·    {survival.WorkshopFuseCount:00} F-02",mapText);
+            GUI.Label(new Rect(794,578,348,30),$"Estuche    {CarriedTubes:00} tubos    ·    {survival.WorkshopFuseCount:00} F-02", mapText);
             GUI.matrix = saved;
         }
 
