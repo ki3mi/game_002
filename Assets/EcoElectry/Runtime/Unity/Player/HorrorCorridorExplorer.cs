@@ -36,6 +36,8 @@ namespace EcoElectry.Unity.Player
         private const float GroundStickSpeed = 2f;
         private const float TerminalFallSpeed = 28f;
         private const float SprintDuration = 5f;
+        private const float CampaignFastSprintSpeed = 4.30f;
+        private const float CampaignFastCameraStrength = 1.70f;
 
         private CharacterController body;
         private InputAction move;
@@ -72,6 +74,7 @@ namespace EcoElectry.Unity.Player
         private float fearBreathWeight;
         private AudioSource playerBreath;
         private FirstPersonBody presentation;
+        private LocomotionLabView locomotionLab;
         private float dressing, dressingCrouch;
         private Vector3 groundVelocity;
         private Vector3 walkIntent;
@@ -86,6 +89,8 @@ namespace EcoElectry.Unity.Player
         internal Ray AimRay => new(Eyes.position, Eyes.forward);
         internal bool CanChangePerspective => isActiveAndEnabled && presentation != null && view.isActiveAndEnabled;
         internal bool IsThirdPerson => thirdPerson;
+        internal float RegularSprintSpeed => walkSpeed * sprintMultiplier;
+        internal float PlanarSpeed => groundVelocity.magnitude;
         internal bool IsUsingSurvivalMenu => survival?.BlocksExplorerInput == true;
         internal bool PrologueControlsRestricted => prologue != null && prologue.isActiveAndEnabled;
         internal float WalkingIntensity => Mathf.Clamp01(groundVelocity.magnitude / Mathf.Max(.1f, walkSpeed));
@@ -149,6 +154,7 @@ namespace EcoElectry.Unity.Player
 
         private void Awake()
         {
+            locomotionLab = GetComponent<LocomotionLabView>();
             body = GetComponent<CharacterController>();
             survival = GetComponent<SurvivalScene>();
             prologue = GetComponent<HorrorPrologue>();
@@ -175,6 +181,17 @@ namespace EcoElectry.Unity.Player
             concreteLanding = Resources.Load<AudioClip>("Pisadas/Impactos/Aterrizaje_Concreto_Suave");
             concreteHeavyLanding = Resources.Load<AudioClip>("Pisadas/Impactos/Aterrizaje_Concreto_Fuerte");
             sprint = controls.FindAction("Player/Sprint")?.Clone();
+            if (sprint != null && locomotionLab == null)
+            {
+                for (int i = 0; i < sprint.bindings.Count; i++)
+                {
+                    switch (sprint.bindings[i].path)
+                    {
+                        case "<Keyboard>/leftShift": sprint.ApplyBindingOverride(i, "<Keyboard>/leftCtrl"); break;
+                        case "<Keyboard>/rightShift": sprint.ApplyBindingOverride(i, "<Keyboard>/rightCtrl"); break;
+                    }
+                }
+            }
             jump = controls.FindAction("Player/Jump")?.Clone() ??
                 new InputAction("Jump", InputActionType.Button, "<Keyboard>/space");
             toggleLight = new InputAction("Flashlight", InputActionType.Button, flashlightBinding);
@@ -265,7 +282,7 @@ namespace EcoElectry.Unity.Player
             runningNow = fastRunningNow = false;
             walkIntent = Vector3.zero;
             jumpContactThisFrame = false;
-            if (IsPrologueOpening || IsUsingSurvivalMenu || dressing > .001f && !OnWorkshopLadder)
+            if (IsPrologueOpening || IsUsingSurvivalMenu || locomotionLab?.IsTuning == true || dressing > .001f && !OnWorkshopLadder)
             {
                 velocity = Vector3.zero;
                 groundVelocity = Vector3.zero;
@@ -322,7 +339,9 @@ namespace EcoElectry.Unity.Player
             bool toggle = canSprint && GamePreferences.Read(GamePreferences.Sprint, 0) != 0;
             if (toggle && sprint?.WasPressedThisFrame() == true) sprintLatched = !sprintLatched;
             if (jump.WasPressedThisFrame()) jumpBuffer = JumpBuffer;
-            fastSprintRequested = canSprint && keyboard != null && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed);
+            fastSprintRequested = canSprint && keyboard != null && (locomotionLab != null
+                ? keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed
+                : keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
             Walk(move.ReadValue<Vector2>(), Time.deltaTime,
                 canSprint && (toggle ? sprintLatched : sprint?.IsPressed() == true));
         }
@@ -342,6 +361,7 @@ namespace EcoElectry.Unity.Player
             sprintWalkPace = walkSpeed * Mathf.Lerp(1f, .45f, strafe) * Mathf.Lerp(1f, .70f, diagonal) *
                 Mathf.Lerp(1f, .88f, -input.y);
             float speed = sprintWalkPace * (sprinting ? sprintMultiplier : 1f);
+            if (fastSprint) speed = locomotionLab?.FastSprintSpeed ?? CampaignFastSprintSpeed;
             float recoverySpeed = presentation?.LandingMovementScale ?? 1f;
             Vector3 direction = transform.TransformDirection(new Vector3(input.x, 0f, input.y));
             if (sprinting && body.isGrounded && HasStairTreads(direction.normalized))
@@ -454,6 +474,12 @@ namespace EcoElectry.Unity.Player
             if (playerBreath == null) return;
             float exertion = active ? Mathf.InverseLerp(1.5f, 0f, sprintRemaining) : 0f;
             float runningVolume = active ? Mathf.Lerp(.115f, .15f, exertion) : 0f;
+            if (locomotionLab == null)
+            {
+                float staminaUsed = 1f - sprintRemaining / SprintDuration;
+                exertion = Mathf.SmoothStep(0f, 1f, staminaUsed);
+                runningVolume = .15f * exertion;
+            }
             float fearVolume = Mathf.Lerp(.027f, .034f, exertion);
             float volume = presenting ? Mathf.Lerp(runningVolume, fearVolume, fearBreathWeight) : 0f;
             playerBreath.pitch = Mathf.MoveTowards(playerBreath.pitch, 1f + .08f * exertion, dt * .35f);
@@ -471,7 +497,7 @@ namespace EcoElectry.Unity.Player
 
         internal void ConfigureBreathing(AudioClip clip)
         {
-            if (clip == null || playerBreath?.clip == clip) return;
+            if (clip == null || playerBreath != null && playerBreath.clip == clip) return;
             if (playerBreath == null)
             {
                 playerBreath = GameplayAudio.AddSource(view.gameObject, 0f);
@@ -688,10 +714,12 @@ namespace EcoElectry.Unity.Player
                 cameraMotion = cameraMotionVelocity = cameraGaitAngles = Vector3.zero;
             else
             {
-                cameraMotion = Vector3.SmoothDamp(cameraMotion, presentation.BodyCameraOffset,
+                float cameraStrength = fastRunningNow ? locomotionLab?.FastCameraStrength ?? CampaignFastCameraStrength : 1f;
+                cameraMotion = Vector3.SmoothDamp(cameraMotion, presentation.BodyCameraOffset * cameraStrength,
                     ref cameraMotionVelocity, runningNow ? .075f : .11f, .28f, Time.deltaTime);
                 cameraGaitAngles = Vector3.Lerp(cameraGaitAngles,
-                    canAnimate ? presentation.RunningViewAngles : Vector3.zero, 1f - Mathf.Exp(-18f * Time.deltaTime));
+                    canAnimate ? presentation.RunningViewAngles * cameraStrength : Vector3.zero,
+                    1f - Mathf.Exp(-18f * Time.deltaTime));
             }
             ApplyView();
         }

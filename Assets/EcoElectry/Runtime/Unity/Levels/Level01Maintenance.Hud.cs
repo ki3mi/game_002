@@ -89,7 +89,7 @@ namespace EcoElectry.Unity.Levels
             MeterLevel(fearReading, fearFill, "Miedo", fear);
             if (sanityStarted) MeterLevel(sanityReading, sanityFill, "Cordura", sanity);
 
-            if (workingFixture != null || workingCable != null)
+            if (workingFixture != null)
             {
                 waypoint.Hide();
                 interactionHint = actionPrompt;

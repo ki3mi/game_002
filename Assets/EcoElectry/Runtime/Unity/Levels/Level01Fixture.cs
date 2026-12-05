@@ -5,7 +5,7 @@ namespace EcoElectry.Unity.Levels
 {
     public sealed class Level01Fixture : MonoBehaviour
     {
-        public enum Fault { None, Flicker, BurnedTube, BurnedCable, LooseCover }
+        public enum Fault { None, Flicker, BurnedTube, BurnedCable, LooseCover, BurnedOutlet }
 
         [SerializeField] private int circuit;
         [SerializeField] private Fault fault;
@@ -17,10 +17,12 @@ namespace EcoElectry.Unity.Levels
         [SerializeField] private GameObject damageDetail;
         [SerializeField] private ParticleSystem sparks;
         [SerializeField] private Collider target;
+        [SerializeField] private Renderer outletPlate;
 
         internal int Circuit => circuit;
         internal Fault InitialFault => fault;
         internal bool NeedsTube => fault is Fault.Flicker or Fault.BurnedTube;
+        internal bool NeedsPliers => fault is Fault.BurnedCable or Fault.BurnedOutlet;
         internal bool Discovered { get; set; }
         internal bool Repaired { get; private set; }
         internal bool Tested { get; private set; }
@@ -34,6 +36,7 @@ namespace EcoElectry.Unity.Levels
             Fault.BurnedTube => "Tubo quemado",
             Fault.BurnedCable => "Cable quemado",
             Fault.LooseCover => "Tapa de canaleta suelta",
+            Fault.BurnedOutlet => "Tomacorriente dañado",
             _ => "Fluorescente"
         };
 
@@ -41,12 +44,20 @@ namespace EcoElectry.Unity.Levels
         private bool? emitting;
         private float phase;
         private float nextSpark;
+        private Material intactOutletPlate;
 
         private void Awake()
         {
             phase = Mathf.Repeat(transform.position.x * 2.13f + transform.position.z * 1.87f, 17f);
             nextSpark = Time.time + 1f + phase * .21f;
             if (repairedPart != null) repairedPart.SetActive(false);
+            if (outletPlate != null) intactOutletPlate = outletPlate.sharedMaterial;
+        }
+
+        internal void SetOutletFault(bool damaged)
+        {
+            fault = damaged ? Fault.BurnedOutlet : Fault.None;
+            if (outletPlate != null) outletPlate.sharedMaterial = damaged && burnt != null ? burnt : intactOutletPlate;
         }
 
         internal void SetPower(bool value)
@@ -56,9 +67,11 @@ namespace EcoElectry.Unity.Levels
             ApplyPower(Time.time);
         }
 
-        internal void Repair()
+        internal void Repair(bool verified = false)
         {
             Repaired = true;
+            Tested |= verified;
+            if (outletPlate != null) outletPlate.sharedMaterial = intactOutletPlate;
             emitting = null;
             if (damageDetail != null) damageDetail.SetActive(false);
             if (sparks != null) sparks.Clear();

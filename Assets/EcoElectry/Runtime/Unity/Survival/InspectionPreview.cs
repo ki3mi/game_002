@@ -10,7 +10,11 @@ namespace EcoElectry.Unity.Survival
 {
     internal sealed partial class InspectionPreview : IDisposable
     {
-        internal enum TargetKind { None, Latch, Slot, Cell, Terminal, Probe, Cover, Screw, Fuse, FuseSlot, FuseTerminal }
+        internal enum TargetKind
+        {
+            None, Latch, Slot, Cell, Terminal, Probe, Cover, Screw, Fuse, FuseSlot, FuseTerminal, CableEnd,
+            OutletCover, OutletScrew, OutletTerminal
+        }
 
         internal readonly struct Hit
         {
@@ -84,6 +88,7 @@ namespace EcoElectry.Unity.Survival
         }
 
         public RenderTexture Texture { get; }
+        public Color BackgroundColor => camera.backgroundColor;
 
         private void AddLight(Vector3 position, Color color, float brightness)
         {
@@ -130,6 +135,12 @@ namespace EcoElectry.Unity.Survival
                 camera.transform.SetLocalPositionAndRotation(new Vector3(0, 0, -7f), Quaternion.identity);
                 camera.orthographicSize = 1.73f;
                 Rotate(new Vector2(-7f, 8f));
+            }
+            if (cableModel)
+            {
+                camera.transform.SetLocalPositionAndRotation(new Vector3(0, 0, -7f), Quaternion.identity);
+                camera.orthographicSize = 1.26f;
+                Rotate(new Vector2(-5f, 10f));
             }
         }
 
@@ -198,7 +209,7 @@ namespace EcoElectry.Unity.Survival
                 distance = candidate.distance;
                 behindProbe = target;
             }
-            return behindProbe.Kind is TargetKind.Terminal or TargetKind.FuseTerminal ? behindProbe : first;
+            return behindProbe.Kind is TargetKind.Terminal or TargetKind.FuseTerminal or TargetKind.CableEnd ? behindProbe : first;
         }
 
         private void Rotate(Vector2 movement)
@@ -225,6 +236,7 @@ namespace EcoElectry.Unity.Survival
             compartment = showCompartment;
             supplyCase = false;
             repairModel = false;
+            cableModel = false;
             repairMotion = null;
             compartmentCells.Clear();
             movingCell = null;

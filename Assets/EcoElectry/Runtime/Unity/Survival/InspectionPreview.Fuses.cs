@@ -113,7 +113,7 @@ namespace EcoElectry.Unity.Survival
         public void ShowLooseFuse(GameObject visual, FuseCartridge fuse)
         {
             BeginModel(false);
-            ResetView();
+            workspace = Group("Mesa de medición", model, Vector3.zero);
             Transform part = Spawn(visual, model);
             part.localPosition = new Vector3(.17f, .18f, 0f);
             part.localScale = Vector3.one * 1.95f;
@@ -264,16 +264,23 @@ namespace EcoElectry.Unity.Survival
 
         public void UpdateRepair(FuseRepair repair, float seconds)
         {
+            UpdateRepairMotion(seconds);
+            UpdateFuseProbes(repair.Meter, seconds);
+        }
+
+        private void UpdateRepairMotion(float seconds)
+        {
             if (repairMotion != null)
             {
                 repairMotionTime += seconds;
                 if (repairMotionTime >= repairMotionLength) FinishRepairMotion();
                 else repairMotion(Mathf.SmoothStep(0, 1, repairMotionTime / repairMotionLength));
             }
-            UpdateFuseProbes(repair.Meter, seconds);
         }
 
-        public void UpdateFuseProbes(FuseMeter meter, float seconds)
+        public void UpdateFuseProbes(FuseMeter meter, float seconds) => UpdateContinuityProbes(meter, seconds, false);
+
+        private void UpdateContinuityProbes(FuseMeter meter, float seconds, bool cable)
         {
             for (int i = 0; i < probes.Length; i++)
             {
@@ -284,10 +291,14 @@ namespace EcoElectry.Unity.Survival
                     continue;
                 }
                 FuseContact connection = contact.Value;
-                Transform terminal = fuseTerminals[connection.Cartridge, connection.Terminal];
+                Transform terminal = cable ? cableEndsToRepair[connection.Terminal] :
+                    fuseTerminals[connection.Cartridge, connection.Terminal];
                 float direction = connection.Terminal == 0 ? -1f : 1f;
-                PoseProbe(i, terminal, new Vector3(0, i == 0 ? -.023f : .023f, -.070f),
-                    Quaternion.FromToRotation(Vector3.up, new Vector3(direction * .70f, -.56f, -.34f)), seconds);
+                Vector3 tip = terminal.TransformPoint(new Vector3(0, i == 0 ? -.023f : .023f, -.070f));
+                Quaternion rotation = terminal.rotation *
+                    Quaternion.FromToRotation(Vector3.up, new Vector3(direction * .70f, -.56f, -.34f));
+                PoseProbe(i, workspace, workspace.InverseTransformPoint(tip),
+                    Quaternion.Inverse(workspace.rotation) * rotation, seconds);
             }
         }
 

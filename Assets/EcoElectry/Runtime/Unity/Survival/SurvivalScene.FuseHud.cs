@@ -15,6 +15,7 @@ namespace EcoElectry.Unity.Survival
             GUI.enabled = !paused;
             if (repairView == RepairView.Box) DrawFuseWorkbench();
             else if (repairView == RepairView.LooseFuse) DrawLooseFuse();
+            else if (repairView == RepairView.Cable) DrawCableRepair();
             else if (repairView == RepairView.Note) DrawLooseSupplyNote();
             else DrawRepairNotes();
             GUI.enabled = true;
@@ -45,8 +46,7 @@ namespace EcoElectry.Unity.Survival
             var meter = new Rect(panel.x + pad, scene.y + 2, meterWidth, meterWidth * 1.42f);
             MeterMode selectedMode = meterFace.Draw(meter, repair.Meter, !paused && repair.SupplyCut);
             if (!paused && repair.SupplyCut) repair.Meter.SetMode(selectedMode);
-            DrawLead(MultimeterFace.Port(meter, 0), preview.ProjectCable(0, scene), new Color(.10f, .13f, .15f));
-            DrawLead(MultimeterFace.Port(meter, 1), preview.ProjectCable(1, scene), RedLead);
+            DrawFuseLeads(panel, meter, scene);
 
             GUI.enabled = !paused && repair.SupplyCut && !repair.Completed && !preview.IsMovingRepairPart;
             float actions = meter.yMax + 13;
@@ -70,24 +70,11 @@ namespace EcoElectry.Unity.Survival
             if (GUI.Button(new Rect(center.xMax - 103, center.yMax - 29, 103, 24), "Centrar vista", MaintenanceUi.ButtonStyle))
                 preview.ResetView();
             DrawFuseSheet(new Rect(sidebar.x, sidebar.y + driverHeight + 12, sidebar.width, sidebar.height - driverHeight - 12));
-            if (driverEquipped && Event.current.type == EventType.Repaint && scene.Contains(Event.current.mousePosition))
-            {
-                Vector2 cursor = Event.current.mousePosition;
-                GUI.DrawTexture(new Rect(cursor.x + 4, cursor.y + 4, 112, 60), driverModel, ScaleMode.ScaleToFit, true);
-            }
         }
 
         private void DrawDriver(Rect tray)
         {
-            if (driverModel == null) return;
-            Rect prop = new(tray.x + 8,tray.y,tray.width - 16,tray.height - 17);
-            bool hover = GUI.enabled && tray.Contains(Event.current.mousePosition);
-            if (hover || driverEquipped)
-                Paint(new Rect(tray.x + 4,tray.yMax - 1,tray.width - 8,1),Power);
-            if (!driverEquipped) GUI.DrawTexture(prop,driverModel,ScaleMode.ScaleToFit,true);
-            GUI.Label(new Rect(tray.x + 4,tray.yMax - 21,tray.width - 8,21),
-                driverEquipped ? "En mano · clic para guardar" : "Destornillador · clic para tomar",noteStyle);
-            if (!GUI.Button(tray,GUIContent.none,GUIStyle.none)) return;
+            if (!DrawRepairToolTile(tray, "Destornillador", driverEquipped, driverModel, compact: true)) return;
             driverEquipped = !driverEquipped;
             StowRepairProbes();
             repairFeedback = "";
@@ -155,8 +142,7 @@ namespace EcoElectry.Unity.Survival
             GUI.DrawTexture(scene, preview.Texture, ScaleMode.StretchToFill, false);
             MeterMode mode = meterFace.Draw(meter, looseFuseMeter, !paused);
             if (!paused) looseFuseMeter.SetMode(mode);
-            DrawLead(MultimeterFace.Port(meter, 0), preview.ProjectCable(0, scene), new Color(.10f,.13f,.15f));
-            DrawLead(MultimeterFace.Port(meter, 1), preview.ProjectCable(1, scene), RedLead);
+            DrawFuseLeads(panel, meter, scene);
             if (InspectionButton(new Rect(meter.x, meter.yMax + 10, meter.width, 35), "Guardar puntas")) StowRepairProbes();
             if (!paused && preview.HandlePointer(scene, out var hit, heldProbe.HasValue))
             {
@@ -191,6 +177,17 @@ namespace EcoElectry.Unity.Survival
         private void DrawRepairTag(Vector2 point, string text, Color color, float width, Rect scene)
         {
             if (scene.Contains(point)) DrawTag(point, text, color, width);
+        }
+
+        private void DrawFuseLeads(Rect panel, Rect meter, Rect scene)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+
+            GUI.BeginGroup(panel);
+            DrawLead(MultimeterFace.Port(meter, 0) - panel.position, preview.ProjectCable(0, scene) - panel.position,
+                new Color(.10f, .13f, .15f));
+            DrawLead(MultimeterFace.Port(meter, 1) - panel.position, preview.ProjectCable(1, scene) - panel.position, RedLead);
+            GUI.EndGroup();
         }
 
         private void DrawFuseSheet(Rect area)

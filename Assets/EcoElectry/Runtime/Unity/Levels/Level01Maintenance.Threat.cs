@@ -57,12 +57,12 @@ namespace EcoElectry.Unity.Levels
                 lightSampleIn = .16f;
                 inLight = SampleLight();
             }
-            fear = Mathf.MoveTowards(fear,inLight ? 0f : 100f,dt * (inLight ? 6.3f : 2.5f));
+            fear = Mathf.MoveTowards(fear,inLight ? 0f : 100f,dt * (inLight ? 6.3f : 5f));
             if (fear >= 100f) sanityStarted = true;
             if (sanityStarted && sanity > 0f)
             {
                 if (inLight) sanity = Mathf.Min(100f,sanity + dt * 2.1f);
-                else if (fear >= 100f) sanity = Mathf.Max(0f,sanity - dt * 3.1f);
+                else if (fear >= 100f) sanity = Mathf.Max(0f,sanity - dt * 6.2f);
             }
 
             float tension = Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(30f,100f,fear));

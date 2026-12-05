@@ -217,12 +217,13 @@ namespace EcoElectry.Unity.Bootstrap
                     BuildSettings(sheet);
                     break;
                 case Page.Controls:
-                    ControlRow(sheet, 464, "W A S D  /  RATÓN", "Caminar y mirar");
-                    ControlRow(sheet, 405, "MAYÚS  /  E", "Correr e interactuar");
-                    ControlRow(sheet, 346, "W A S D  /  E", "Conducir y responder la llamada");
-                    ControlRow(sheet, 287, "F  /  TAB", "Linterna e inventario");
-                    ControlRow(sheet, 228, "ESC  /  B", "Pausa e imagen, según el nivel");
-                    ControlRow(sheet, 169, "H", "Marcar el descanso de escalera");
+                    ControlRow(sheet, 464, "W A S D  /  RATÓN", "Moverse, conducir y mirar");
+                    ControlRow(sheet, 410, "CTRL + W", "Sprint normal");
+                    ControlRow(sheet, 356, "MAYÚS + W", "Sprint rápido");
+                    ControlRow(sheet, 302, "E", "Interactuar y responder la llamada");
+                    ControlRow(sheet, 248, "F  /  TAB", "Linterna e inventario");
+                    ControlRow(sheet, 194, "ESC  /  B", "Pausa e imagen, según el nivel");
+                    ControlRow(sheet, 140, "H", "Marcar el descanso de escalera");
                     break;
                 case Page.Credits:
                     Display(Rect(sheet, "Equipo", Vector2.zero, 65, 438, 460, 47), "Equipo del proyecto", 34, PrintedInk);

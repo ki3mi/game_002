@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using EcoElectry.Unity.Bootstrap;
 using EcoElectry.Unity.Survival;
 
 namespace EcoElectry.Unity.Player
@@ -16,8 +17,15 @@ namespace EcoElectry.Unity.Player
         [SerializeField] private InspectionModels inspectionModels;
         private HorrorCorridorExplorer explorer;
         private LocomotionLabGripStation grips;
+        internal float FastSprintSpeed { get; private set; }
+        internal float FastCameraStrength { get; private set; } = 1f;
+        internal bool IsTuning { get; private set; }
 
-        private void Awake() => explorer = GetComponent<HorrorCorridorExplorer>();
+        private void Awake()
+        {
+            explorer = GetComponent<HorrorCorridorExplorer>();
+            FastSprintSpeed = explorer.RegularSprintSpeed;
+        }
 
         private void Start() => grips = new LocomotionLabGripStation(explorer, inspectionModels);
 
@@ -25,6 +33,9 @@ namespace EcoElectry.Unity.Player
         {
             Keyboard keys = Keyboard.current;
             if (keys == null) return;
+            if (keys.f6Key.wasPressedThisFrame && !explorer.IsImageMenuOpen)
+                SetTuning(!IsTuning);
+            if (IsTuning) return;
             if (keys.vKey.wasPressedThisFrame) explorer.TogglePerspective();
             if (!explorer.CanReach || grips == null) return;
             for (int i = 0; i < Samples.Length; i++)
@@ -38,8 +49,42 @@ namespace EcoElectry.Unity.Player
 
         private void OnGUI()
         {
+            if (IsTuning)
+            {
+                DrawTuning();
+                return;
+            }
             if (Event.current.type == EventType.Repaint && explorer.CanReach)
+            {
+                GUI.Label(new Rect(24, 20, 430, 28), $"[F6] Ajustes de sprint    ·    {explorer.PlanarSpeed:F2} m/s");
                 grips?.DrawPrompt();
+            }
+        }
+
+        private void DrawTuning()
+        {
+            var panel = new Rect(20, 20, Mathf.Min(430f, Screen.width - 40f), 227);
+            MaintenanceUi.DrawCaseSurface(panel);
+            GUILayout.BeginArea(new Rect(panel.x + 18, panel.y + 12, panel.width - 36, panel.height - 24));
+            GUILayout.Label("Ajustes de sprint", GUI.skin.box);
+            GUILayout.Label($"Velocidad máxima (Alt + W)    {FastSprintSpeed:F2} m/s");
+            FastSprintSpeed = GUILayout.HorizontalSlider(FastSprintSpeed,
+                explorer.RegularSprintSpeed * .75f, explorer.RegularSprintSpeed * 2.5f);
+            GUILayout.Space(12);
+            GUILayout.Label($"Movimiento frenético de cámara    {FastCameraStrength:P0}");
+            FastCameraStrength = GUILayout.HorizontalSlider(FastCameraStrength, 0f, 2f);
+            if (MaintenanceUi.ReducedMotion)
+                GUILayout.Label("El ajuste visual se aplica con el movimiento reducido desactivado.");
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Volver a la prueba  [F6]", MaintenanceUi.ButtonStyle))
+                SetTuning(false);
+            GUILayout.EndArea();
+        }
+
+        private void SetTuning(bool value)
+        {
+            IsTuning = value;
+            HorrorCorridorExplorer.SetCursorLocked(!value);
         }
 
         private void OnDestroy() => grips?.Dispose();

@@ -7,7 +7,7 @@ namespace EcoElectry.Unity.Survival
 {
     public sealed partial class SurvivalScene
     {
-        private enum RepairView { None, Box, Spares, Note, Journal, Inventory, LooseFuse }
+        private enum RepairView { None, Box, Spares, Note, Journal, Inventory, LooseFuse, Cable }
 
         [SerializeField] private FuseRepairDefinition repairDefinition;
         [SerializeField] private FuseRepairInteractable spareCase;
@@ -177,6 +177,7 @@ namespace EcoElectry.Unity.Survival
         private void CloseRepair()
         {
             if (repairView == RepairView.None) return;
+            if (repairView == RepairView.Cable) CloseCableRepair();
             if (looseFuseMeter != null)
             {
                 looseFuseMeter.ContinuityReached -= PlayContinuityTone;
@@ -196,7 +197,7 @@ namespace EcoElectry.Unity.Survival
 
         private void StowRepairProbes()
         {
-            (looseFuseMeter ?? repair?.Meter)?.StoreProbes();
+            (cableRepair?.Meter ?? looseFuseMeter ?? repair?.Meter)?.StoreProbes();
             heldProbe = null;
             if (continuityAudio != null) continuityAudio.Stop();
         }

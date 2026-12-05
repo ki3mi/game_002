@@ -22,5 +22,5 @@ MonoBehaviour:
   startsOn: 1
   alertThreshold: 12
   safeThreshold: 6
-  fearPerSecond: 3
+  fearPerSecond: 6
   recoveryPerSecond: 5

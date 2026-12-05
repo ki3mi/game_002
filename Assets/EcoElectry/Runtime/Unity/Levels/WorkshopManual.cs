@@ -5,7 +5,7 @@ namespace EcoElectry.Unity.Levels
 {
     internal static class WorkshopManual
     {
-        internal enum Plate { Gear, Batteries, Circuits, Ladder, Fuses, Frame, Stains }
+        internal enum Plate { Gear, Batteries, Circuits, Ladder, Cable, Fuses, Frame, Stains }
 
         internal readonly struct Page
         {
@@ -22,6 +22,20 @@ namespace EcoElectry.Unity.Levels
             }
         }
 
+        internal static readonly Page CableRepair = new("Reparación de cables","Recorte · Empalme · Continuidad",Plate.Cable,
+            "Selecciona el alicate. Recorta las dos puntas quemadas.",
+            "Selecciona el rollo y conecta el tramo nuevo en ambos extremos.",
+            "Pon el selector en CONT. y coloca una punta del multímetro en cada extremo.");
+
+        internal static readonly string[] OutletRepairSteps =
+        {
+            "Selecciona el destornillador y retira las dos fijaciones de la tapa.",
+            "Recorta ambas puntas quemadas con el alicate. Conecta el tramo nuevo con el rollo.",
+            "Ajusta los dos bornes flojos con el destornillador.",
+            "Pon el multímetro en CONT. y mide entre ambos extremos del tramo.",
+            "Coloca la tapa y aprieta sus dos fijaciones."
+        };
+
         internal static readonly Page[] Routine =
         {
             new("Equipo y señales","Casco con cámara · Radio de campo",Plate.Gear,
@@ -37,9 +51,13 @@ namespace EcoElectry.Unity.Levels
                 "Ve a Limpieza y corta el ramal indicado. El seccionador general deja sin alimentación todo el tablero.",
                 "Después de reparar, restablece el ramal para comprobar la avería en el registro de tareas."),
             new("Alumbrado y canaletas","Acceso al fluorescente con escalera portátil",Plate.Ladder,
-                "Recoge un tubo en Limpieza. Para un cable dañado, lleva el alicate y la cinta aislante de la caja.",
+                "Recoge un tubo o el alicate en Limpieza, según la avería que vayas a reparar.",
                 "Recoge la escalera con E. Colócala sobre suelo plano, súbete con R y usa W o S para ajustar la altura.",
-                "Apunta a la pieza aislada y pulsa E. Mantente en posición hasta que termine el trabajo."),
+                "Apunta a la pieza aislada y pulsa E. Para un cable quemado se abrirá el visor de reparación."),
+            CableRepair,
+            new("Tomacorrientes","Tapa, bornes y continuidad",Plate.Cable,
+                OutletRepairSteps[0], OutletRepairSteps[1] + " " + OutletRepairSteps[2],
+                OutletRepairSteps[3] + " " + OutletRepairSteps[4]),
             new("Caja de fusibles","Multímetro en continuidad · Fusible F-02",Plate.Fuses,
                 "Con el suministro cortado, toma el destornillador debajo del multímetro y retira los tornillos.",
                 "Pon el selector en continuidad. Comprueba las tres ranuras. Un pitido indica paso y OL indica circuito abierto.",
@@ -93,6 +111,7 @@ namespace EcoElectry.Unity.Levels
                 case WorkshopManual.Plate.Batteries: Batteries(); break;
                 case WorkshopManual.Plate.Circuits: Circuits(); break;
                 case WorkshopManual.Plate.Ladder: Ladder(); break;
+                case WorkshopManual.Plate.Cable: Cable(); break;
                 case WorkshopManual.Plate.Fuses: Fuses(); break;
                 case WorkshopManual.Plate.Frame: Frame(); break;
                 case WorkshopManual.Plate.Stains: Stains(); break;
@@ -203,6 +222,18 @@ namespace EcoElectry.Unity.Levels
             Arrow(new(291,169),new(291,145),BrassStroke);
             Arrow(new(362,169),new(362,145),BrassStroke);
             Trace(line,2,new(292,187),new(362,187));
+        }
+
+        private void Cable()
+        {
+            Box(28,75,430,88,color,3);
+            Trace(color,9,new(59,119),new(164,119));
+            Trace(color,9,new(320,119),new(427,119));
+            Trace(BrassStroke,5,new(164,119),new(214,107),new(270,107),new(320,119));
+            Circle(new(164,119),12,Rust,3);
+            Circle(new(320,119),12,Rust,3);
+            Arrow(new(111,202),new(154,139),color);
+            Arrow(new(375,202),new(331,139),Rust);
         }
 
         private void Frame()

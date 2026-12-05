@@ -297,6 +297,7 @@ namespace EcoElectry.Unity.Survival
             {
                 if (repairView == RepairView.Box) preview.UpdateRepair(repair, Time.deltaTime);
                 else if (repairView == RepairView.LooseFuse) preview.UpdateFuseProbes(looseFuseMeter, Time.deltaTime);
+                else if (repairView == RepairView.Cable) preview.UpdateCableRepair(cableRepair, Time.deltaTime);
                 return;
             }
 

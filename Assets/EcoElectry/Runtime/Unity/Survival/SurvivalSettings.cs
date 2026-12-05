@@ -18,7 +18,7 @@ namespace EcoElectry.Unity.Survival
         [SerializeField] private bool startsOn = true;
         [SerializeField, Range(.01f, 100)] private float alertThreshold = 12;
         [SerializeField, Range(0, 100)] private float safeThreshold = 6;
-        [SerializeField, Min(0)] private float fearPerSecond = 3;
+        [SerializeField, Min(0)] private float fearPerSecond = 6;
         [SerializeField, Min(0)] private float recoveryPerSecond = 5;
 
         public float SecondsPerBattery => Mathf.Max(.1f, secondsPerBattery);

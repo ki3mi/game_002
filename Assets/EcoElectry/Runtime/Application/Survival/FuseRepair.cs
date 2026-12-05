@@ -188,16 +188,19 @@ namespace EcoElectry.Application.Survival
     public sealed class FuseMeter : IMeterReadout
     {
         private readonly FuseRepair repair;
-        private readonly FuseCartridge looseFuse;
+        private readonly Func<bool> readContinuity;
         private readonly Action<bool> recordLooseReading;
         private readonly FuseContact?[] contacts = new FuseContact?[2];
 
         internal FuseMeter(FuseRepair repair) => this.repair = repair;
         public FuseMeter(FuseCartridge cartridge, Action<bool> recordReading)
         {
-            looseFuse = cartridge ?? throw new ArgumentNullException(nameof(cartridge));
+            if (cartridge == null) throw new ArgumentNullException(nameof(cartridge));
+            readContinuity = () => cartridge.Conducts;
             recordLooseReading = recordReading ?? throw new ArgumentNullException(nameof(recordReading));
         }
+
+        internal FuseMeter(Func<bool> readContinuity) => this.readContinuity = readContinuity;
         public MeterMode Mode { get; private set; }
         public MeterDisplay Display { get; private set; }
         public double Reading => 0;
@@ -249,9 +252,9 @@ namespace EcoElectry.Application.Survival
             else
             {
                 int index = black.Value.Cartridge;
-                bool conducts = (looseFuse ?? repair.Cartridges[index]).Conducts;
+                bool conducts = repair == null ? readContinuity() : repair.Cartridges[index].Conducts;
                 if (repair != null) repair.Record(index, conducts);
-                else recordLooseReading(conducts);
+                else recordLooseReading?.Invoke(conducts);
                 Display = conducts ? MeterDisplay.Continuity : MeterDisplay.OpenCircuit;
                 if (conducts && previous != Display) ContinuityReached?.Invoke();
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using EcoElectry.Unity.Bootstrap;
 using EcoElectry.Unity.Player;
 using EcoElectry.Unity.Survival;
@@ -54,6 +55,7 @@ namespace EcoElectry.Unity.Levels
             inkProgress = new float[tiles.Length];
             ladderSolid = Array.Find(ladder.GetComponents<BoxCollider>(), box => !box.isTrigger);
             controls.Changed += RefreshPower;
+            ChooseOutletFaults();
             RefreshPower();
             CacheMapArchitecture();
             BuildHud();
@@ -65,13 +67,26 @@ namespace EcoElectry.Unity.Levels
             if (bodyDragMaterial != null) Destroy(bodyDragMaterial);
             if (controls != null) controls.Changed -= RefreshPower;
             if (workingFixture != null) EndTubeWork(false);
-            if (workingCable != null) EndCableWork(false);
+            if (workingCable != null) EndCableWork();
         }
 
         private void RefreshPower()
         {
             foreach (Level01Fixture fixture in fixtures)
                 fixture.SetPower(controls.IsPowered(fixture.Circuit));
+        }
+
+        private void ChooseOutletFaults()
+        {
+            var outlets = new List<Level01Fixture>();
+            foreach (Level01Fixture fixture in fixtures)
+                if (fixture.InitialFault == Level01Fixture.Fault.BurnedOutlet) outlets.Add(fixture);
+            for (int i = 0; i < outlets.Count; i++)
+            {
+                int selected = i < 2 ? UnityEngine.Random.Range(i, outlets.Count) : i;
+                (outlets[i], outlets[selected]) = (outlets[selected], outlets[i]);
+                outlets[i].SetOutletFault(i < 2);
+            }
         }
 
         private void LateUpdate()
@@ -88,7 +103,7 @@ namespace EcoElectry.Unity.Levels
             }
             if (workingCable != null)
             {
-                TickCableWork(keys?.escapeKey.wasPressedThisFrame == true);
+                TickCableWork();
                 return;
             }
             bool active = explorer.CanReach && survival.IsReady;
@@ -243,13 +258,23 @@ namespace EcoElectry.Unity.Levels
                 actionPrompt = "Recoge un tubo en Limpieza";
                 return;
             }
-            if (fixture.InitialFault == Level01Fixture.Fault.BurnedCable && !CableToolsReady)
+            if (fixture.NeedsPliers && !CableToolsReady)
             {
-                actionPrompt = "Recoge el alicate y la cinta aislante en Limpieza";
+                actionPrompt = "Recoge el alicate en Limpieza";
                 return;
             }
-            Offer(hit, fixture.NeedsTube ? "Cambiar tubo" : fixture.InitialFault == Level01Fixture.Fault.BurnedCable
-                ? "Sustituir tramo de cable" : "Ajustar tapa de canaleta", pressed, () =>
+            if (fixture.InitialFault == Level01Fixture.Fault.BurnedCable && !InCableWorkingPosition(fixture))
+            {
+                actionPrompt = "Acerca la escalera al tramo quemado";
+                return;
+            }
+            string action = fixture.InitialFault switch
+            {
+                Level01Fixture.Fault.BurnedOutlet => "Inspeccionar tomacorriente",
+                Level01Fixture.Fault.BurnedCable => "Inspeccionar cable quemado",
+                _ => fixture.NeedsTube ? "Cambiar tubo" : "Ajustar tapa de canaleta"
+            };
+            Offer(hit, action, pressed, () =>
             {
                 if (!fixture.HasFault || controls.IsPowered(fixture.Circuit)) return;
                 if (needsLadder && (!explorer.OnWorkshopLadder || climbHeight < .65f)) return;
@@ -258,7 +283,7 @@ namespace EcoElectry.Unity.Levels
                     BeginTubeWork(fixture);
                     return;
                 }
-                if (fixture.InitialFault == Level01Fixture.Fault.BurnedCable)
+                if (fixture.NeedsPliers)
                 {
                     BeginCableWork(fixture);
                     return;
@@ -294,7 +319,7 @@ namespace EcoElectry.Unity.Levels
                 if (!fixture.Discovered) continue;
                 if (fixture.Repaired) awaitingTest ??= fixture;
                 else if ((fixture.NeedsTube && CarriedTubes == 0) ||
-                    (fixture.InitialFault == Level01Fixture.Fault.BurnedCable && !CableToolsReady)) needsStock ??= fixture;
+                    (fixture.NeedsPliers && !CableToolsReady)) needsStock ??= fixture;
                 else if (controls.IsPowered(fixture.Circuit)) recorded ??= fixture;
                 else isolated ??= fixture;
             }
@@ -307,7 +332,7 @@ namespace EcoElectry.Unity.Levels
             {
                 objectiveText = awaitingTest != null ? $"Comprueba · {circuitNames[awaitingTest.Circuit]}" :
                     recorded != null ? $"Aísla · {circuitNames[recorded.Circuit]}" :
-                    needsStock.NeedsTube ? "Recoge tubos de repuesto en Limpieza" : "Recoge el alicate y la cinta en Limpieza";
+                    needsStock.NeedsTube ? "Recoge tubos de repuesto en Limpieza" : "Recoge el alicate en Limpieza";
                 objectiveTarget = controlRoom;
             }
             else if (outstanding != 0) objectiveText = "Explora y registra las averías con Q";
