@@ -71,7 +71,6 @@ namespace EcoElectry.Unity.Levels
             PrepareDefeatAudio();
             ReleaseLadderForAttack();
             pulseSource?.Stop();
-            breathSource?.Stop();
             survival.SetExternalMenu(true);
             explorer.BeginFieldFall();
             explorer.ShowFieldCaptureBody(false);

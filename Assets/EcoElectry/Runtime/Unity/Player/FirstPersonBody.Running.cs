@@ -17,6 +17,9 @@ namespace EcoElectry.Unity.Player
         private Vector3 runTorsoAngles;
         private float runTorsoWeight, runHeadNod;
         internal Vector3 FatiguePose { private get; set; }
+        internal Vector3 RunningViewAngles => new(
+            (runHeadNod - .65f) * runTorsoWeight * .27f, runTorsoAngles.y * .065f, runTorsoAngles.z * .15f);
+        internal float RunningLampSway => Mathf.Clamp(runTorsoAngles.z / 4.2f, -1f, 1f);
 
         private void PoseUpperBody(Vector3 lean, bool grounded, float dt)
         {

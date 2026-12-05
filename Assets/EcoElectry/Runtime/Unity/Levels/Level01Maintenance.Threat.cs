@@ -13,7 +13,7 @@ namespace EcoElectry.Unity.Levels
         private bool sanityStarted;
         private float lightSampleIn, nextVisit, visitEnds;
         private bool inLight;
-        private AudioSource pulseSource, breathSource;
+        private AudioSource pulseSource;
         private Transform anomaly;
         private Renderer vigiaRenderer;
         private Vector3 anomalyScale;
@@ -22,9 +22,9 @@ namespace EcoElectry.Unity.Levels
         private void PrepareThreat()
         {
             if (Random.value < .5f) (encounterOrder[0],encounterOrder[1]) = (encounterOrder[1],encounterOrder[0]);
-            pulseSource = BodyAudio(heartbeat, false);
+            pulseSource = CreateHeartbeat();
             bool female = FirstPersonAvatar.Load()?.UsesFemalePrefab == true;
-            breathSource = BodyAudio(female ? femaleBreath : maleBreath, true);
+            explorer.ConfigureBreathing(female ? femaleBreath : maleBreath);
             signal = view.GetComponent<CorridorSignalGlitch>();
             if (signal == null)
             {
@@ -33,21 +33,18 @@ namespace EcoElectry.Unity.Levels
             }
         }
 
-        private AudioSource BodyAudio(AudioClip clip, bool breath)
+        private AudioSource CreateHeartbeat()
         {
-            if (clip == null) return null;
-            var anchor = new GameObject(breath ? "Respiración en tensión" : "Latido del casco");
+            if (heartbeat == null) return null;
+            var anchor = new GameObject("Latido del casco");
             anchor.transform.SetParent(transform,false);
             AudioSource audio = anchor.AddComponent<AudioSource>();
-            audio.clip = clip;
+            audio.clip = heartbeat;
             audio.loop = true;
             audio.playOnAwake = false;
             audio.volume = 0f;
-            if (!breath)
-            {
-                var lowPass = anchor.AddComponent<AudioLowPassFilter>();
-                lowPass.cutoffFrequency = 740f;
-            }
+            var lowPass = anchor.AddComponent<AudioLowPassFilter>();
+            lowPass.cutoffFrequency = 740f;
             return audio;
         }
 
@@ -70,7 +67,7 @@ namespace EcoElectry.Unity.Levels
 
             float tension = Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(30f,100f,fear));
             ControlSound(pulseSource, tension * .55f, .84f + .27f * tension);
-            ControlSound(breathSource,tension * .25f,.94f + .12f * tension);
+            explorer.SetFieldFearAudio(tension, sanity <= 0f);
             if (MaintenanceUi.ReducedMotion) explorer.SetFieldFatigue(Vector3.zero);
             else explorer.SetFieldFatigue(new Vector3(Mathf.Sin(Time.time * 2.1f),0f,Mathf.Sin(Time.time * 1.43f)) * tension * .62f);
             if (sanity <= 0f) AdvanceEncounters(dt);

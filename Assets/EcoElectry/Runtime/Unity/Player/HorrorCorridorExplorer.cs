@@ -68,14 +68,15 @@ namespace EcoElectry.Unity.Player
         private float sprintRemaining = SprintDuration;
         private float sprintRecoveryDelay, sprintMotion, sprintPhase;
         private float sprintWalkPace;
-        private bool sprintExhausted, runningNow;
-        private AudioSource sprintBreath;
+        private bool sprintExhausted, runningNow, fastRunningNow, schoolAmbienceMuted;
+        private float fearBreathWeight;
+        private AudioSource playerBreath;
         private FirstPersonBody presentation;
         private float dressing, dressingCrouch;
         private Vector3 groundVelocity;
         private Vector3 walkIntent;
         private Transform eyes;
-        private Vector3 cameraMotion, cameraMotionVelocity;
+        private Vector3 cameraMotion, cameraMotionVelocity, cameraGaitAngles;
         private RaycastHit[] cameraHits;
         private readonly RaycastHit[] paceHits = new RaycastHit[8];
         private readonly RaycastHit[] aimHits = new RaycastHit[16];
@@ -135,14 +136,14 @@ namespace EcoElectry.Unity.Player
             jumped = jumpContactThisFrame = false;
             pitch = 0f;
             cameraDistance = -1f;
-            cameraMotion = cameraMotionVelocity = Vector3.zero;
+            cameraMotion = cameraMotionVelocity = cameraGaitAngles = Vector3.zero;
             flashlightAimDistance = flashlightFarTime = 0f;
             stepDistance = 0f;
             sprintLatched = false;
             fastSprintRequested = false;
             sprintRemaining = SprintDuration;
             sprintRecoveryDelay = sprintMotion = sprintPhase = 0f;
-            sprintExhausted = runningNow = false;
+            sprintExhausted = runningNow = fastRunningNow = false;
             ApplyView();
         }
 
@@ -169,13 +170,7 @@ namespace EcoElectry.Unity.Player
             var audio = GameplayAudio.Shared;
             AudioClip breath = FirstPersonAvatar.Load()?.UsesFemalePrefab == true
                 ? audio?.femaleSprintBreath : audio?.maleSprintBreath;
-            if (breath != null)
-            {
-                sprintBreath = GameplayAudio.AddSource(view.gameObject, 0f);
-                sprintBreath.clip = breath;
-                sprintBreath.loop = true;
-                sprintBreath.volume = 0f;
-            }
+            ConfigureBreathing(breath);
             concreteSteps = Resources.LoadAll<AudioClip>("Pisadas/Concreto");
             concreteLanding = Resources.Load<AudioClip>("Pisadas/Impactos/Aterrizaje_Concreto_Suave");
             concreteHeavyLanding = Resources.Load<AudioClip>("Pisadas/Impactos/Aterrizaje_Concreto_Fuerte");
@@ -200,7 +195,10 @@ namespace EcoElectry.Unity.Player
         private void OnEnable()
         {
             move?.Enable();
-            if (schoolAmbience != null) schoolAmbience.Play();
+            if (schoolAmbience != null)
+            {
+                if (!schoolAmbienceMuted) schoolAmbience.Play();
+            }
             else if (gameObject.scene.name is "Level01" or "Level02")
                 schoolAmbience = GameplayAudio.Loop(transform, GameplayAudio.Shared?.schoolHall, .15f);
             look?.Enable();
@@ -222,8 +220,8 @@ namespace EcoElectry.Unity.Player
             if (footsteps != null) footsteps.Stop();
             if (jumpContacts != null) jumpContacts.Stop();
             if (schoolAmbience != null) schoolAmbience.Stop();
-            if (sprintBreath != null) sprintBreath.Stop();
-            runningNow = false;
+            StopBreathing();
+            runningNow = fastRunningNow = false;
             sprintMotion = 0f;
             stepDistance = 0f;
             if (flashlightFlicker != null && flashlight != null) flashlight.intensity = flashlightIntensity;
@@ -232,7 +230,7 @@ namespace EcoElectry.Unity.Player
             walkIntent = Vector3.zero;
             RestoreFirstPerson();
             presentation?.Release();
-            cameraMotion = cameraMotionVelocity = Vector3.zero;
+            cameraMotion = cameraMotionVelocity = cameraGaitAngles = Vector3.zero;
             fallSpeed = 0f;
             jumpBuffer = jumpWindup = airTime = jumpGroundGrace = 0f;
             jumped = jumpContactThisFrame = false;
@@ -264,7 +262,7 @@ namespace EcoElectry.Unity.Player
 
         private void Update()
         {
-            runningNow = false;
+            runningNow = fastRunningNow = false;
             walkIntent = Vector3.zero;
             jumpContactThisFrame = false;
             if (IsPrologueOpening || IsUsingSurvivalMenu || dressing > .001f && !OnWorkshopLadder)
@@ -419,6 +417,7 @@ namespace EcoElectry.Unity.Player
             actual.y = 0f;
             groundVelocity = actual / dt;
             runningNow = sprinting && groundVelocity.sqrMagnitude > .09f;
+            fastRunningNow = runningNow && fastSprint;
             UpdateSprintEnergy(dt);
             if (presentation == null && onGround && !jumpContactThisFrame)
                 UpdateUnriggedFootsteps(actual.magnitude, sprinting && speed > walkSpeed);
@@ -443,25 +442,61 @@ namespace EcoElectry.Unity.Player
 
         private void UpdateSprintPresentation()
         {
-            bool active = runningNow && !fieldCinematic && !IsUsingSurvivalMenu && !IsImageMenuOpen;
+            bool presenting = !fieldCinematic && !IsUsingSurvivalMenu && !IsImageMenuOpen;
+            bool active = runningNow && presenting;
             float dt = Time.unscaledDeltaTime;
-            if (active || sprintMotion > .001f)
+            if (presentation == null && (active || sprintMotion > .001f))
                 sprintPhase = Mathf.Repeat(sprintPhase + dt * (2f * Mathf.PI / .56f), 2f * Mathf.PI);
             else sprintPhase = 0f;
-            sprintMotion = Mathf.MoveTowards(sprintMotion, active ? 1f : 0f, dt * (active ? 6f : 7f));
+            float swing = active ? (fastRunningNow ? 1f : .25f) : 0f;
+            sprintMotion = Mathf.MoveTowards(sprintMotion, swing, dt * 5f);
 
-            if (sprintBreath == null) return;
-            float volume = active ? Mathf.Lerp(.22f, .41f, 1f - sprintRemaining / SprintDuration) : 0f;
-            sprintBreath.volume = Mathf.MoveTowards(sprintBreath.volume, volume, dt * (active ? 1.4f : .7f));
-            if (volume > 0f && !sprintBreath.isPlaying) sprintBreath.Play();
-            else if (sprintBreath.volume <= .001f && sprintBreath.isPlaying) sprintBreath.Stop();
+            if (playerBreath == null) return;
+            float exertion = active ? Mathf.InverseLerp(1.5f, 0f, sprintRemaining) : 0f;
+            float runningVolume = active ? Mathf.Lerp(.115f, .15f, exertion) : 0f;
+            float fearVolume = Mathf.Lerp(.027f, .034f, exertion);
+            float volume = presenting ? Mathf.Lerp(runningVolume, fearVolume, fearBreathWeight) : 0f;
+            playerBreath.pitch = Mathf.MoveTowards(playerBreath.pitch, 1f + .08f * exertion, dt * .35f);
+            playerBreath.volume = Mathf.MoveTowards(playerBreath.volume, volume, dt * .32f);
+            if (volume > .001f && !playerBreath.isPlaying) playerBreath.Play();
+            else if (volume <= .001f && playerBreath.volume <= .001f && playerBreath.isPlaying) playerBreath.Stop();
         }
 
         private Vector3 SprintLampAngles()
         {
             if (MaintenanceUi.ReducedMotion || sprintMotion <= 0f) return Vector3.zero;
-            float side = Mathf.Sin(sprintPhase);
-            return new Vector3(7f * (1f - side * side), 19f * side, 0f) * sprintMotion;
+            float side = presentation?.RunningLampSway ?? Mathf.Sin(sprintPhase);
+            return new Vector3(4.5f * (1f - side * side), 13f * side, 0f) * sprintMotion;
+        }
+
+        internal void ConfigureBreathing(AudioClip clip)
+        {
+            if (clip == null || playerBreath?.clip == clip) return;
+            if (playerBreath == null)
+            {
+                playerBreath = GameplayAudio.AddSource(view.gameObject, 0f);
+                playerBreath.loop = true;
+            }
+            StopBreathing();
+            playerBreath.clip = clip;
+        }
+
+        private void StopBreathing()
+        {
+            if (playerBreath == null) return;
+            playerBreath.Stop();
+            playerBreath.volume = 0f;
+            playerBreath.pitch = 1f;
+        }
+
+        internal void SetFieldFearAudio(float tension, bool lostSanity)
+        {
+            fearBreathWeight = tension;
+            if (lostSanity && !schoolAmbienceMuted)
+            {
+                schoolAmbienceMuted = true;
+                schoolAmbience?.Stop();
+            }
         }
 
         private bool ResolveJump(bool supported, float dt, out float anticipation)
@@ -604,6 +639,7 @@ namespace EcoElectry.Unity.Player
             RestoreFirstPerson();
             fieldCinematic = true;
             schoolAmbience?.Stop();
+            StopBreathing();
             presentation?.BeginFieldFall();
         }
 
@@ -649,10 +685,14 @@ namespace EcoElectry.Unity.Player
             if (canAnimate && presentation.TakeFootfall(out Vector3 contact, out float strength) && !jumpContactThisFrame)
                 PlayFootfall(contact, strength);
             if (MaintenanceUi.ReducedMotion)
-                cameraMotion = cameraMotionVelocity = Vector3.zero;
+                cameraMotion = cameraMotionVelocity = cameraGaitAngles = Vector3.zero;
             else
+            {
                 cameraMotion = Vector3.SmoothDamp(cameraMotion, presentation.BodyCameraOffset,
-                    ref cameraMotionVelocity, .11f, .28f, Time.deltaTime);
+                    ref cameraMotionVelocity, runningNow ? .075f : .11f, .28f, Time.deltaTime);
+                cameraGaitAngles = Vector3.Lerp(cameraGaitAngles,
+                    canAnimate ? presentation.RunningViewAngles : Vector3.zero, 1f - Mathf.Exp(-18f * Time.deltaTime));
+            }
             ApplyView();
         }
 
@@ -774,9 +814,7 @@ namespace EcoElectry.Unity.Player
         private void ApplyView()
         {
             Vector3 offset = MaintenanceUi.ReducedMotion ? Vector3.zero : cameraMotion;
-            float shake = !thirdPerson && !MaintenanceUi.ReducedMotion ? sprintMotion : 0f;
-            float side = Mathf.Sin(sprintPhase);
-            offset += new Vector3(.036f * side, .043f * Mathf.Cos(sprintPhase * 2f),0f) * shake;
+            Vector3 gaitAngles = !thirdPerson && !MaintenanceUi.ReducedMotion ? cameraGaitAngles : Vector3.zero;
             if (presentation != null)
                 offset.z = Mathf.Lerp(.11f, .245f, thirdPerson ? 0f :
                     Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(30f, 73f, pitch)));
@@ -791,7 +829,7 @@ namespace EcoElectry.Unity.Player
             float safeRadius = Mathf.Max(0f, body.radius - body.skinWidth - planeRadius);
             float clearance = Mathf.Sqrt(Mathf.Max(0f, safeRadius * safeRadius - capDistance * capDistance));
             Quaternion rotation = Quaternion.Euler(Mathf.Clamp(pitch + dressingCrouch * 25f +
-                2.4f * shake * Mathf.Sin(sprintPhase * 2f),-85f,86f),1.6f * side * shake,0f);
+                gaitAngles.x,-85f,86f),gaitAngles.y,0f);
             Vector3 horizontal = new(offset.x, 0f, offset.z);
             if (horizontal.sqrMagnitude > clearance * clearance)
                 horizontal = FitEyeOffset(horizontal, height, rotation, halfSegment, halfPlane, clearance);
@@ -801,7 +839,7 @@ namespace EcoElectry.Unity.Player
                 float fatigueRoll = !MaintenanceUi.ReducedMotion && !IsImageMenuOpen
                     ? (PrologueControlsRestricted ? prologue.FatiguePose.z : fieldFatigue.z) * .32f : 0f;
                 view.transform.SetPositionAndRotation(eyes.position,
-                    eyes.rotation * Quaternion.Euler(0f, 0f, fatigueRoll + 3f * side * shake));
+                    eyes.rotation * Quaternion.Euler(0f, 0f, fatigueRoll + gaitAngles.z));
                 return;
             }
 
