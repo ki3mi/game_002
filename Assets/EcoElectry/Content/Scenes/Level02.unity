@@ -121817,7 +121817,7 @@ MonoBehaviour:
   brightnessPreferenceKey: EcoElectry.Level02.Brightness
   grainPreferenceKey: EcoElectry.Level02.FilmGrain
   walkSpeed: 1.7
-  sprintMultiplier: 1.65
+  sprintMultiplier: 1.5
   accelerationTime: 0.16
   mouseSensitivity: 0.12
   eyeHeight: 1.65

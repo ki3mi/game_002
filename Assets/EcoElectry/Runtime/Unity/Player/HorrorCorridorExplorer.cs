@@ -21,8 +21,7 @@ namespace EcoElectry.Unity.Player
         [SerializeField] private string brightnessPreferenceKey = "";
         [SerializeField] private string grainPreferenceKey = "";
         [SerializeField, Min(0.1f)] private float walkSpeed = 1.7f;
-        [SerializeField, Min(1f)] private float sprintMultiplier = 1.65f;
-        [SerializeField, Min(1f)] private float fastSprintBoost = 1.34f;
+        [SerializeField, Min(1f)] private float sprintMultiplier = 1.5f;
         [SerializeField, Range(0f, 1f)] private float terrainFootAdjustment = 1f;
         [SerializeField, Range(0f, .04f)] private float stepLeadCorrection = .012f;
         [SerializeField, Min(0.01f)] private float accelerationTime = 0.16f;
@@ -36,6 +35,7 @@ namespace EcoElectry.Unity.Player
         private const float JumpGroundGrace = .09f;
         private const float GroundStickSpeed = 2f;
         private const float TerminalFallSpeed = 28f;
+        private const float SprintDuration = 5f;
 
         private CharacterController body;
         private InputAction move;
@@ -65,6 +65,11 @@ namespace EcoElectry.Unity.Player
         private AudioSource schoolAmbience;
         private bool sprintLatched;
         private bool fastSprintRequested;
+        private float sprintRemaining = SprintDuration;
+        private float sprintRecoveryDelay, sprintMotion, sprintPhase;
+        private float sprintWalkPace;
+        private bool sprintExhausted, runningNow;
+        private AudioSource sprintBreath;
         private FirstPersonBody presentation;
         private float dressing, dressingCrouch;
         private Vector3 groundVelocity;
@@ -135,6 +140,9 @@ namespace EcoElectry.Unity.Player
             stepDistance = 0f;
             sprintLatched = false;
             fastSprintRequested = false;
+            sprintRemaining = SprintDuration;
+            sprintRecoveryDelay = sprintMotion = sprintPhase = 0f;
+            sprintExhausted = runningNow = false;
             ApplyView();
         }
 
@@ -158,6 +166,16 @@ namespace EcoElectry.Unity.Player
             var jumpEmitter = new GameObject("Impulso y aterrizaje");
             jumpEmitter.transform.SetParent(transform, false);
             jumpContacts = GameplayAudio.AddSource(jumpEmitter, 7f);
+            var audio = GameplayAudio.Shared;
+            AudioClip breath = FirstPersonAvatar.Load()?.UsesFemalePrefab == true
+                ? audio?.femaleSprintBreath : audio?.maleSprintBreath;
+            if (breath != null)
+            {
+                sprintBreath = GameplayAudio.AddSource(view.gameObject, 0f);
+                sprintBreath.clip = breath;
+                sprintBreath.loop = true;
+                sprintBreath.volume = 0f;
+            }
             concreteSteps = Resources.LoadAll<AudioClip>("Pisadas/Concreto");
             concreteLanding = Resources.Load<AudioClip>("Pisadas/Impactos/Aterrizaje_Concreto_Suave");
             concreteHeavyLanding = Resources.Load<AudioClip>("Pisadas/Impactos/Aterrizaje_Concreto_Fuerte");
@@ -204,6 +222,9 @@ namespace EcoElectry.Unity.Player
             if (footsteps != null) footsteps.Stop();
             if (jumpContacts != null) jumpContacts.Stop();
             if (schoolAmbience != null) schoolAmbience.Stop();
+            if (sprintBreath != null) sprintBreath.Stop();
+            runningNow = false;
+            sprintMotion = 0f;
             stepDistance = 0f;
             if (flashlightFlicker != null && flashlight != null) flashlight.intensity = flashlightIntensity;
             velocity = Vector3.zero;
@@ -243,6 +264,7 @@ namespace EcoElectry.Unity.Player
 
         private void Update()
         {
+            runningNow = false;
             walkIntent = Vector3.zero;
             jumpContactThisFrame = false;
             if (IsPrologueOpening || IsUsingSurvivalMenu || dressing > .001f && !OnWorkshopLadder)
@@ -311,15 +333,17 @@ namespace EcoElectry.Unity.Player
         {
             input = Vector2.ClampMagnitude(input, 1f);
             // Allow forward and forward-diagonal sprint, including analog input.
-            bool fastSprint = fastSprintRequested && fastSprintBoost > 1f && input.y > .96f && Mathf.Abs(input.x) < .16f;
-            sprinting = fastSprint || sprinting && input.y > .1f && input.y >= Mathf.Abs(input.x) * .98f;
-            float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f) * (fastSprint ? fastSprintBoost : 1f);
+            if (!sprinting && !fastSprintRequested && sprintRemaining >= 1f) sprintExhausted = false;
+            bool canRun = !sprintExhausted && sprintRemaining > 0f;
+            bool fastSprint = canRun && fastSprintRequested && input.y > .96f && Mathf.Abs(input.x) < .16f;
+            sprinting = canRun && (fastSprint || sprinting && input.y > .1f && input.y >= Mathf.Abs(input.x) * .98f);
             float strafe = Mathf.InverseLerp(.70f, 1f, Mathf.Abs(input.normalized.x));
             float diagonal = Mathf.Abs(input.normalized.x * input.normalized.y) * 2f;
             // Set a sustainable pace for the whole step. The collider must keep advancing
             // between contacts instead of speeding up and braking with each ankle.
-            speed *= Mathf.Lerp(1f, .45f, strafe) * Mathf.Lerp(1f, sprinting ? .79f : .70f, diagonal) *
+            sprintWalkPace = walkSpeed * Mathf.Lerp(1f, .45f, strafe) * Mathf.Lerp(1f, .70f, diagonal) *
                 Mathf.Lerp(1f, .88f, -input.y);
+            float speed = sprintWalkPace * (sprinting ? sprintMultiplier : 1f);
             float recoverySpeed = presentation?.LandingMovementScale ?? 1f;
             Vector3 direction = transform.TransformDirection(new Vector3(input.x, 0f, input.y));
             if (sprinting && body.isGrounded && HasStairTreads(direction.normalized))
@@ -394,8 +418,50 @@ namespace EcoElectry.Unity.Player
 
             actual.y = 0f;
             groundVelocity = actual / dt;
+            runningNow = sprinting && groundVelocity.sqrMagnitude > .09f;
+            UpdateSprintEnergy(dt);
             if (presentation == null && onGround && !jumpContactThisFrame)
                 UpdateUnriggedFootsteps(actual.magnitude, sprinting && speed > walkSpeed);
+        }
+
+        private void UpdateSprintEnergy(float dt)
+        {
+            if (runningNow)
+            {
+                sprintRecoveryDelay = .85f;
+                sprintRemaining = Mathf.Max(0f, sprintRemaining - dt);
+                if (sprintRemaining <= 0f)
+                {
+                    sprintExhausted = true;
+                    sprintLatched = false;
+                }
+                return;
+            }
+            sprintRecoveryDelay -= dt;
+            if (sprintRecoveryDelay <= 0f) sprintRemaining = Mathf.Min(SprintDuration, sprintRemaining + dt * 1.25f);
+        }
+
+        private void UpdateSprintPresentation()
+        {
+            bool active = runningNow && !fieldCinematic && !IsUsingSurvivalMenu && !IsImageMenuOpen;
+            float dt = Time.unscaledDeltaTime;
+            if (active || sprintMotion > .001f)
+                sprintPhase = Mathf.Repeat(sprintPhase + dt * (2f * Mathf.PI / .56f), 2f * Mathf.PI);
+            else sprintPhase = 0f;
+            sprintMotion = Mathf.MoveTowards(sprintMotion, active ? 1f : 0f, dt * (active ? 6f : 7f));
+
+            if (sprintBreath == null) return;
+            float volume = active ? Mathf.Lerp(.22f, .41f, 1f - sprintRemaining / SprintDuration) : 0f;
+            sprintBreath.volume = Mathf.MoveTowards(sprintBreath.volume, volume, dt * (active ? 1.4f : .7f));
+            if (volume > 0f && !sprintBreath.isPlaying) sprintBreath.Play();
+            else if (sprintBreath.volume <= .001f && sprintBreath.isPlaying) sprintBreath.Stop();
+        }
+
+        private Vector3 SprintLampAngles()
+        {
+            if (MaintenanceUi.ReducedMotion || sprintMotion <= 0f) return Vector3.zero;
+            float side = Mathf.Sin(sprintPhase);
+            return new Vector3(7f * (1f - side * side), 19f * side, 0f) * sprintMotion;
         }
 
         private bool ResolveJump(bool supported, float dt, out float anticipation)
@@ -452,7 +518,7 @@ namespace EcoElectry.Unity.Player
         {
             if (distance <= 0f) return;
             stepDistance += distance;
-            float stride = stepLength * (sprinting ? 1.22f : 1f);
+            float stride = stepLength * (sprinting ? .94f : 1f);
             if (stepDistance < stride) return;
             stepDistance %= stride;
 
@@ -485,7 +551,10 @@ namespace EcoElectry.Unity.Player
 
         private void LateUpdate()
         {
+            UpdateSprintPresentation();
             if (presentation == null) ApplyView();
+            if (presentation?.LampEmitter == null && flashlight.transform.parent == flashlightMount && !fieldCinematic)
+                flashlight.transform.localRotation = flashlightMountPose.rotation * Quaternion.Euler(SprintLampAngles());
             if (flashlight.enabled)
                 flashlight.intensity = flashlightIntensity * (1f - flashlightFlickerDepth * flashlightFlicker.Sample(Time.time));
         }
@@ -575,7 +644,7 @@ namespace EcoElectry.Unity.Player
             if (presentation?.LampEmitter != null)
                 presentation.LampAimPoint = FlashlightAimPoint();
             presentation?.Tick(canAnimate ? groundVelocity : Vector3.zero, canAnimate ? walkIntent : Vector3.zero,
-                walkSpeed, CanReach, body.isGrounded, Time.deltaTime);
+                runningNow ? sprintWalkPace : walkSpeed, CanReach, body.isGrounded, Time.deltaTime);
             if (presentation == null) return;
             if (canAnimate && presentation.TakeFootfall(out Vector3 contact, out float strength) && !jumpContactThisFrame)
                 PlayFootfall(contact, strength);
@@ -603,6 +672,9 @@ namespace EcoElectry.Unity.Player
         private Vector3 FlashlightAimPoint()
         {
             Ray ray = AimRay;
+            Vector3 runAngles = SprintLampAngles();
+            if (runAngles != Vector3.zero)
+                ray.direction = Eyes.rotation * Quaternion.Euler(runAngles) * Vector3.forward;
             float distance = AimDistance(ray, flashlight.range);
             if (flashlightAimDistance == 0f)
                 flashlightAimDistance = distance;
@@ -682,6 +754,13 @@ namespace EcoElectry.Unity.Player
             Vector2 center = AimScreenPoint();
             center = new Vector2(Mathf.Round(center.x), Mathf.Round(Screen.height - center.y));
             float scale = Mathf.Clamp(Screen.height / 720f, 1f, 2f);
+            if (sprintRemaining < SprintDuration)
+            {
+                var gauge = new Rect((Screen.width - 136 * scale) * .5f, Screen.height - 87 * scale, 136 * scale, 6 * scale);
+                MaintenanceUi.Paint(gauge, new Color(.04f,.05f,.055f,.86f));
+                MaintenanceUi.Paint(new Rect(gauge.x + 1, gauge.y + 1,
+                    (gauge.width - 2) * sprintRemaining / SprintDuration, gauge.height - 2), MaintenanceUi.Brass);
+            }
             Color old = GUI.color;
             GUI.color = new Color(.09f, .10f, .085f, .78f);
             GUI.DrawTexture(new Rect(center.x - 4 * scale, center.y - scale, 8 * scale, 2 * scale), Texture2D.whiteTexture);
@@ -695,6 +774,9 @@ namespace EcoElectry.Unity.Player
         private void ApplyView()
         {
             Vector3 offset = MaintenanceUi.ReducedMotion ? Vector3.zero : cameraMotion;
+            float shake = !thirdPerson && !MaintenanceUi.ReducedMotion ? sprintMotion : 0f;
+            float side = Mathf.Sin(sprintPhase);
+            offset += new Vector3(.036f * side, .043f * Mathf.Cos(sprintPhase * 2f),0f) * shake;
             if (presentation != null)
                 offset.z = Mathf.Lerp(.11f, .245f, thirdPerson ? 0f :
                     Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(30f, 73f, pitch)));
@@ -708,7 +790,8 @@ namespace EcoElectry.Unity.Player
             float planeRadius = view.nearClipPlane * Mathf.Sqrt(1f + halfPlane * halfPlane * (1f + view.aspect * view.aspect));
             float safeRadius = Mathf.Max(0f, body.radius - body.skinWidth - planeRadius);
             float clearance = Mathf.Sqrt(Mathf.Max(0f, safeRadius * safeRadius - capDistance * capDistance));
-            Quaternion rotation = Quaternion.Euler(Mathf.Clamp(pitch+dressingCrouch*25f,-85f,86f),0f,0f);
+            Quaternion rotation = Quaternion.Euler(Mathf.Clamp(pitch + dressingCrouch * 25f +
+                2.4f * shake * Mathf.Sin(sprintPhase * 2f),-85f,86f),1.6f * side * shake,0f);
             Vector3 horizontal = new(offset.x, 0f, offset.z);
             if (horizontal.sqrMagnitude > clearance * clearance)
                 horizontal = FitEyeOffset(horizontal, height, rotation, halfSegment, halfPlane, clearance);
@@ -717,7 +800,8 @@ namespace EcoElectry.Unity.Player
             {
                 float fatigueRoll = !MaintenanceUi.ReducedMotion && !IsImageMenuOpen
                     ? (PrologueControlsRestricted ? prologue.FatiguePose.z : fieldFatigue.z) * .32f : 0f;
-                view.transform.SetPositionAndRotation(eyes.position, eyes.rotation * Quaternion.Euler(0f, 0f, fatigueRoll));
+                view.transform.SetPositionAndRotation(eyes.position,
+                    eyes.rotation * Quaternion.Euler(0f, 0f, fatigueRoll + 3f * side * shake));
                 return;
             }
 

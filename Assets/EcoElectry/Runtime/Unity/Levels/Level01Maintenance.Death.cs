@@ -24,7 +24,7 @@ namespace EcoElectry.Unity.Levels
         private float attackTime = -1f;
         private DeathShot deathShot;
         private float shotTime;
-        private bool leaving, reducedDeath, floorContact, signalRecovered;
+        private bool leaving, reducedDeath, floorContact, signalRecovered, lensSoundPlayed;
         private AnomalySpecies deathSpecies;
         private string deathReason, deathRecording;
         private int deathEncounters, deathEvidence, deathIdentified;
@@ -380,6 +380,7 @@ namespace EcoElectry.Unity.Levels
             bodyProxy.linearVelocity += captureDirection * ((traction - speed) * (1f - Mathf.Exp(-dt * 12f)));
             float floor = bodyProxy.position.y - .18f;
             float effort = Mathf.Clamp01(traction / 2.3f);
+            if (!reducedDeath) attackLight.intensity = Mathf.Lerp(2.35f, 1.66f, effort);
             Vector3 grip = explorer.PoseFieldCapture(bodyProxy.transform.position,captureDirection,floor,effort,shotTime);
             float reach = Mathf.SmoothStep(0f,1f,(shotTime-.40f)/.70f);
             Vector3 grabbed = grip + captureDirection * (.39f + .05f * effort);
@@ -423,6 +424,12 @@ namespace EcoElectry.Unity.Levels
         private void StrikeLens(float dt)
         {
             float strike = Mathf.SmoothStep(0f,1f,shotTime / LensImpactSeconds);
+            if (!lensSoundPlayed && strike >= .65f)
+            {
+                lensSoundPlayed = true;
+                var fracture = GameplayAudio.Shared?.cableConnect;
+                if (fracture != null) defeatEffects.PlayOneShot(fracture,reducedDeath ? .32f : .87f);
+            }
             if (reducedDeath) return;
             Vector3 lens = floorCamera.position;
             Vector3 flat = Vector3.ProjectOnPlane(lens - assailantStart,Vector3.up);
@@ -448,8 +455,6 @@ namespace EcoElectry.Unity.Levels
                 signal.TelevisionSnow = reducedDeath ? .48f : 1f;
                 signal.TelevisionSnowBlend = 1f;
             }
-            var fracture = GameplayAudio.Shared?.cableConnect;
-            if (fracture != null) defeatEffects.PlayOneShot(fracture,reducedDeath ? .32f : .87f);
         }
 
         private void BeginReport()

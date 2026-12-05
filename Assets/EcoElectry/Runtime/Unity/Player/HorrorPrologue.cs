@@ -554,6 +554,7 @@ namespace EcoElectry.Unity.Player
                     break;
                 case ScareShot.Darken:
                     float darkness = Mathf.SmoothStep(0f, 1f, elapsed / DarkenTime);
+                    if (revealAudio != null) revealAudio.volume = (reducedMotion ? .13f : .28f) * (1f - darkness);
                     if (grading != null) grading.postExposure.Override(revealExposure - darkness * 1.2f);
                     SetBlackout(darkness);
                     if (elapsed >= DarkenTime) BeginShot(ScareShot.Hidden);
@@ -574,6 +575,10 @@ namespace EcoElectry.Unity.Player
                     break;
                 case ScareShot.CloseUp:
                     float settling = Mathf.Clamp01(elapsed / CloseUpTime);
+                    float lift = settling * settling * (3f - 2f * settling);
+                    if (grading != null)
+                        grading.postExposure.Override(Mathf.Lerp(revealExposure - .72f, revealExposure - .42f, lift));
+                    if (apparitionLight != null) apparitionLight.intensity = Mathf.Lerp(3.7f, 2.8f, lift);
                     ApplyScareSignal(Mathf.Lerp(1f, .91f, settling), Mathf.Lerp(1f, .84f, settling));
                     if (elapsed >= CloseUpTime)
                     {

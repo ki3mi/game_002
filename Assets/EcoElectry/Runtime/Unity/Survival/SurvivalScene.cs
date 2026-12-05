@@ -237,7 +237,7 @@ namespace EcoElectry.Unity.Survival
             bool escape = keyboard?.escapeKey.wasPressedThisFrame == true;
             if (escape && Inspecting && !paused)
             {
-                CloseInspection();
+                CloseInspection(returnToInventory: true);
                 return;
             }
             if (UsesPauseMenu && (escape || keyboard?.pKey.wasPressedThisFrame == true) &&
@@ -296,6 +296,7 @@ namespace EcoElectry.Unity.Survival
             if (repairView != RepairView.None)
             {
                 if (repairView == RepairView.Box) preview.UpdateRepair(repair, Time.deltaTime);
+                else if (repairView == RepairView.LooseFuse) preview.UpdateFuseProbes(looseFuseMeter, Time.deltaTime);
                 return;
             }
 
@@ -479,8 +480,9 @@ namespace EcoElectry.Unity.Survival
         private bool CanConfirmTutorialMount(BatteryInspection inspection) =>
             !tutorialMode || tutorialMounted || (inspection.Slots[0] != null && inspection.Slots[1] != null);
 
-        private void CloseInspection()
+        private void CloseInspection(bool returnToInventory = false)
         {
+            bool openCaseInventory = returnToInventory && repairView == RepairView.LooseFuse;
             session.CancelInspection();
             heldProbe = null;
             selectedCell = null;
@@ -491,6 +493,7 @@ namespace EcoElectry.Unity.Survival
             preview?.Hide();
             explorer.PresentBeam(WorkshopLightOn);
             HorrorCorridorExplorer.SetCursorLocked(!externalMenu && !paused && !session.IsDefeated);
+            if (openCaseInventory) fieldEquipment?.SetInventory(true);
         }
 
         private void OnFainted()

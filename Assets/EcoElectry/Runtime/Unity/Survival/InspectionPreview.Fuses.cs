@@ -14,6 +14,7 @@ namespace EcoElectry.Unity.Survival
         private readonly Transform[] fuseParts = new Transform[4];
         private readonly Transform[,] fuseTerminals = new Transform[4, 2];
         private readonly Transform[] screwParts = new Transform[FuseRepair.ScrewCount];
+        private readonly Transform[] screwFixings = new Transform[FuseRepair.ScrewCount];
         private readonly Pose[] screwHomes = new Pose[FuseRepair.ScrewCount];
         private readonly Transform[] fuseSeats = new Transform[FuseRepair.SlotCount];
         private Transform repairCover;
@@ -61,6 +62,7 @@ namespace EcoElectry.Unity.Survival
                 Vector3 head = model.InverseTransformPoint(new Vector3(bounds.center.x, bounds.center.y, bounds.center.z));
                 // The fixing point stays in place while its screw is on the tray.
                 var fixing = Group($"Fijación {i + 1}", model, head + Vector3.back * .012f);
+                screwFixings[i] = fixing;
                 HitBox(fixing, Vector3.zero, new Vector3(.15f, .15f, .16f), new Hit(TargetKind.Screw, i));
                 if (!repair.IsFastened(i))
                     screw.SetLocalPositionAndRotation(ScrewRest(i), ScrewTrayRotation(i));
@@ -106,6 +108,24 @@ namespace EcoElectry.Unity.Survival
             Transform part = Spawn(definition.Fuse, model);
             part.localScale = Vector3.one * 2.25f;
             foreach (TextMesh label in part.GetComponentsInChildren<TextMesh>()) label.text = fuse.Reference;
+        }
+
+        public void ShowLooseFuse(GameObject visual, FuseCartridge fuse)
+        {
+            BeginModel(false);
+            ResetView();
+            Transform part = Spawn(visual, model);
+            part.localPosition = new Vector3(.17f, .18f, 0f);
+            part.localScale = Vector3.one * 1.95f;
+            foreach (TextMesh label in part.GetComponentsInChildren<TextMesh>()) label.text = fuse.Reference;
+            for (int end = 0; end < 2; end++)
+            {
+                Transform terminal = part.Find(end == 0 ? "Terminal izquierdo" : "Terminal derecho");
+                fuseTerminals[0, end] = terminal;
+                HitBox(terminal, Vector3.zero, new Vector3(.16f,.22f,.22f),
+                    new Hit(TargetKind.FuseTerminal, 0, terminal: end));
+                AddProbe(end, new Vector3(-1.16f + end * .65f, -.65f, -.19f), Quaternion.Euler(0, 0, -19));
+            }
         }
 
         public void ShowSpares(FuseRepairDefinition definition)
@@ -250,9 +270,14 @@ namespace EcoElectry.Unity.Survival
                 if (repairMotionTime >= repairMotionLength) FinishRepairMotion();
                 else repairMotion(Mathf.SmoothStep(0, 1, repairMotionTime / repairMotionLength));
             }
+            UpdateFuseProbes(repair.Meter, seconds);
+        }
+
+        public void UpdateFuseProbes(FuseMeter meter, float seconds)
+        {
             for (int i = 0; i < probes.Length; i++)
             {
-                FuseContact? contact = repair.Meter.GetContact((MeterProbe)i);
+                FuseContact? contact = meter.GetContact((MeterProbe)i);
                 if (!contact.HasValue)
                 {
                     PoseProbe(i, docks[i], Vector3.zero, Quaternion.identity, seconds);
@@ -270,5 +295,7 @@ namespace EcoElectry.Unity.Survival
         public Vector2 ProjectFuseSeat(int index, Rect area) => Project(fuseSeats[index].position, area);
         public Vector2 ProjectFuseTerminal(int index, int side, Rect area) => Project(fuseTerminals[index, side].position, area);
         public Vector2 ProjectScrewRest(int index, Rect area) => Project(model.TransformPoint(ScrewRest(index)), area);
+        public Vector2 ProjectScrew(int index, Rect area) =>
+            Project(screwFixings[index].position, area);
     }
 }

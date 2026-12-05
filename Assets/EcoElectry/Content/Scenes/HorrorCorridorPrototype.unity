@@ -2203,8 +2203,7 @@ MonoBehaviour:
   brightnessPreferenceKey: 
   grainPreferenceKey: 
   walkSpeed: 1.7
-  sprintMultiplier: 1.65
-  fastSprintBoost: 1.34
+  sprintMultiplier: 1.5
   terrainFootAdjustment: 1
   stepLeadCorrection: 0.012
   accelerationTime: 0.16

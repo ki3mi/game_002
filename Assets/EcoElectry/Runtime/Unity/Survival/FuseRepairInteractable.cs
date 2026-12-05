@@ -1,3 +1,4 @@
+using EcoElectry.Application.Survival;
 using UnityEngine;
 
 namespace EcoElectry.Unity.Survival
@@ -14,6 +15,7 @@ namespace EcoElectry.Unity.Survival
 
         internal Kind Type => kind;
         internal FuseRepairDefinition Definition => definition;
+        internal FuseCartridge ClassroomFuse { get; set; }
 
         internal void Configure(Kind type, FuseRepairDefinition repairDefinition)
         {

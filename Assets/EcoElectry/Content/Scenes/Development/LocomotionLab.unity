@@ -1904,7 +1904,7 @@ MonoBehaviour:
   brightnessPreferenceKey:
   grainPreferenceKey:
   walkSpeed: 2.25
-  sprintMultiplier: 1.65
+  sprintMultiplier: 1.5
   accelerationTime: 0.16
   mouseSensitivity: 0.12
   eyeHeight: 1.65

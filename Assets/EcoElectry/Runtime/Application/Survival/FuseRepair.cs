@@ -59,8 +59,11 @@ namespace EcoElectry.Application.Survival
         public bool WorldSpareAvailable => !worldSpareCollected;
         public FuseMeter Meter { get; }
         private bool worldSpareCollected;
+        private readonly HashSet<string> collectedClassroomFuses = new(StringComparer.Ordinal);
 
         public bool TryGetReading(int index, out bool conducts) => readings.TryGetValue(Cartridges[index].Id, out conducts);
+        public bool ClassroomFuseCollected(string id) => collectedClassroomFuses.Contains(id);
+        public void MarkClassroomFuseCollected(string id) => collectedClassroomFuses.Add(id);
 
         public int DiagnosedOpen
         {
@@ -156,6 +159,17 @@ namespace EcoElectry.Application.Survival
             return true;
         }
 
+        public bool TryUseMeasuredSpare(FuseCartridge cartridge)
+        {
+            int diagnosed = DiagnosedOpen;
+            if (!SupplyCut || CoverOn || Completed || diagnosed < 0 ||
+                positions[SlotCount] != FusePosition.World || cartridge.Reference != Spare.Reference ||
+                cartridge.Reference != Cartridges[diagnosed].Reference || !cartridge.Conducts) return false;
+            positions[SlotCount] = FusePosition.Inventory;
+            Record(SlotCount, true);
+            return true;
+        }
+
         internal void Record(int index, bool conducts) => readings[Cartridges[index].Id] = conducts;
     }
 
@@ -174,9 +188,16 @@ namespace EcoElectry.Application.Survival
     public sealed class FuseMeter : IMeterReadout
     {
         private readonly FuseRepair repair;
+        private readonly FuseCartridge looseFuse;
+        private readonly Action<bool> recordLooseReading;
         private readonly FuseContact?[] contacts = new FuseContact?[2];
 
         internal FuseMeter(FuseRepair repair) => this.repair = repair;
+        public FuseMeter(FuseCartridge cartridge, Action<bool> recordReading)
+        {
+            looseFuse = cartridge ?? throw new ArgumentNullException(nameof(cartridge));
+            recordLooseReading = recordReading ?? throw new ArgumentNullException(nameof(recordReading));
+        }
         public MeterMode Mode { get; private set; }
         public MeterDisplay Display { get; private set; }
         public double Reading => 0;
@@ -194,8 +215,9 @@ namespace EcoElectry.Application.Survival
 
         public bool TryContact(MeterProbe probe, int cartridge, int terminal)
         {
-            if ((uint)cartridge >= repair.Cartridges.Count || (uint)terminal > 1 ||
-                !repair.SupplyCut || repair.CoverOn || repair.Position(cartridge) != FusePosition.Bench)
+            if ((uint)terminal > 1 || (repair == null ? cartridge != 0 :
+                (uint)cartridge >= repair.Cartridges.Count || !repair.SupplyCut ||
+                repair.CoverOn || repair.Position(cartridge) != FusePosition.Bench))
                 return false;
             contacts[(int)probe] = new FuseContact(cartridge, terminal);
             Recheck();
@@ -221,14 +243,15 @@ namespace EcoElectry.Application.Survival
             var red = contacts[1];
             if (Mode == MeterMode.Off) Display = MeterDisplay.Off;
             else if (Mode != MeterMode.Continuity) Display = MeterDisplay.WrongMode;
-            else if (!repair.SupplyCut || !black.HasValue || !red.HasValue || black.Value.Cartridge != red.Value.Cartridge)
+            else if (repair?.SupplyCut == false || !black.HasValue || !red.HasValue || black.Value.Cartridge != red.Value.Cartridge)
                 Display = MeterDisplay.NoContact;
             else if (black.Value.Terminal == red.Value.Terminal) Display = MeterDisplay.SameTerminal;
             else
             {
                 int index = black.Value.Cartridge;
-                bool conducts = repair.Cartridges[index].Conducts;
-                repair.Record(index, conducts);
+                bool conducts = (looseFuse ?? repair.Cartridges[index]).Conducts;
+                if (repair != null) repair.Record(index, conducts);
+                else recordLooseReading(conducts);
                 Display = conducts ? MeterDisplay.Continuity : MeterDisplay.OpenCircuit;
                 if (conducts && previous != Display) ContinuityReached?.Invoke();
             }

@@ -7,14 +7,15 @@ namespace EcoElectry.Unity.Survival
 {
     public sealed partial class SurvivalScene
     {
-        private enum RepairView { None, Box, Spares, Note, Journal, Inventory }
+        private enum RepairView { None, Box, Spares, Note, Journal, Inventory, LooseFuse }
 
         [SerializeField] private FuseRepairDefinition repairDefinition;
         [SerializeField] private FuseRepairInteractable spareCase;
         [SerializeField] private FuseSearchDrawer[] fuseDrawers;
 
         private FuseRepair repair;
-        private FuseRepairInteractable fuseSpare;
+        private Levels.WorkshopInventory.Item inspectedFuse;
+        private FuseMeter looseFuseMeter;
         private FuseRepairInteractable aimedRepair;
         private RepairView repairView;
         private bool driverEquipped;
@@ -38,7 +39,7 @@ namespace EcoElectry.Unity.Survival
             // A scene reload keeps the hiding places for the current run.
             var random = new System.Random(SurvivalRun.FuseSearchSeed);
             var workingDrawer = fuseDrawers[random.Next(fuseDrawers.Length)];
-            if (repair.WorldSpareAvailable) fuseSpare = workingDrawer.PlaceFuse(repairDefinition, damaged: false);
+            PlaceClassroomFuse(workingDrawer, 0);
 
             var classrooms = fuseDrawers.Where(drawer => drawer.transform.parent != workingDrawer.transform.parent)
                 .GroupBy(drawer => drawer.transform.parent).Select(group => group.ToArray()).ToList();
@@ -46,9 +47,16 @@ namespace EcoElectry.Unity.Survival
             {
                 int room = random.Next(classrooms.Count);
                 var drawers = classrooms[room];
-                drawers[random.Next(drawers.Length)].PlaceFuse(repairDefinition, damaged: true);
+                PlaceClassroomFuse(drawers[random.Next(drawers.Length)], i + 1);
                 classrooms.RemoveAt(room);
             }
+        }
+
+        private void PlaceClassroomFuse(FuseSearchDrawer drawer, int index)
+        {
+            string id = $"{repair.Spare.Id}-aula-{index}";
+            if (!repair.ClassroomFuseCollected(id) && (index != 0 || repair.WorldSpareAvailable))
+                drawer.PlaceFuse(repairDefinition, new FuseCartridge(id, repair.Spare.Reference, index == 0));
         }
 
         internal bool FieldFuseRepaired => repair == null || repair.Completed;
@@ -72,12 +80,12 @@ namespace EcoElectry.Unity.Survival
             FuseRepairInteractable.Kind.Spares => repair.ClueRead ? "E  Leer nota de repuestos" : "E  Inspeccionar caja de repuestos",
             FuseRepairInteractable.Kind.Drawer => target.GetComponent<FuseSearchDrawer>().IsOpen
                 ? "E  Cerrar casillero" : "E  Abrir casillero",
-            FuseRepairInteractable.Kind.DamagedSpare => "E  Examinar fusible",
-            _ => "E  Recoger fusible de repuesto"
+            _ => "E  Recoger fusible"
         };
 
         private void InteractRepairWorld(FuseRepairInteractable target)
         {
+            if (target == null || !target.isActiveAndEnabled) return;
             switch (target.Type)
             {
                 case FuseRepairInteractable.Kind.Box:
@@ -90,19 +98,41 @@ namespace EcoElectry.Unity.Survival
                     target.GetComponent<FuseSearchDrawer>().Toggle();
                     break;
                 case FuseRepairInteractable.Kind.DamagedSpare:
-                    Notify("El casquillo está desprendido. Este fusible está dañado.");
-                    break;
                 case FuseRepairInteractable.Kind.Spare:
-                    if (target == fuseSpare && repair.TryStoreWorkshopSpare())
+                    if (target.ClassroomFuse is FuseCartridge cartridge)
                     {
-                        explorer.ShowHeldItem(target.gameObject);
-                        GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
-                        target.gameObject.SetActive(false);
-                        fieldEquipment?.SyncFieldFuses();
-                        Notify("F-02 añadido al estuche. Cárgalo en el banco de la caja mural.");
+                        if (fieldEquipment?.Inventory.TryStoreFuse(cartridge, repairDefinition.Fuse) != true)
+                        {
+                            Notify("No hay espacio en el bolsillo del estuche.");
+                            break;
+                        }
+                        repair.MarkClassroomFuseCollected(cartridge.Id);
+                        Notify("Fusible guardado. Puedes medirlo en el estuche.");
                     }
+                    else if (repair.TryStoreWorkshopSpare())
+                    {
+                        fieldEquipment?.SyncFieldFuses();
+                        Notify("F-02 añadido al estuche.");
+                    }
+                    else break;
+                    explorer.ShowHeldItem(target.gameObject);
+                    GameplayAudio.Play(transform, GameplayAudio.Shared?.partPickup, .54f);
+                    target.gameObject.SetActive(false);
                     break;
             }
+        }
+
+        internal bool InspectInventoryFuse(Levels.WorkshopInventory.Item item)
+        {
+            if (item?.Fuse == null || item.Visual == null || fieldEquipment == null) return false;
+            fieldEquipment.SetInventory(false);
+            inspectedFuse = item;
+            looseFuseMeter = new FuseMeter(item.Fuse, conducts => item.FuseReading = conducts);
+            looseFuseMeter.ContinuityReached += PlayContinuityTone;
+            repairView = RepairView.LooseFuse;
+            GetPreview().ShowLooseFuse(item.Visual, item.Fuse);
+            HorrorCorridorExplorer.SetCursorLocked(false);
+            return true;
         }
 
         internal bool HasSupplyNote => repair?.ClueRead == true;
@@ -147,14 +177,26 @@ namespace EcoElectry.Unity.Survival
         private void CloseRepair()
         {
             if (repairView == RepairView.None) return;
-            repair.Meter.ContinuityReached -= PlayContinuityTone;
+            if (looseFuseMeter != null)
+            {
+                looseFuseMeter.ContinuityReached -= PlayContinuityTone;
+                if (inspectedFuse.FuseReading == false)
+                {
+                    fieldEquipment.Inventory.Remove(inspectedFuse.Id);
+                    Notify("Fusible sin continuidad descartado.");
+                }
+                looseFuseMeter = null;
+                inspectedFuse = null;
+            }
+            if (repair != null) repair.Meter.ContinuityReached -= PlayContinuityTone;
             StowRepairProbes();
+            driverEquipped = false;
             repairView = RepairView.None;
         }
 
         private void StowRepairProbes()
         {
-            repair.Meter.StoreProbes();
+            (looseFuseMeter ?? repair?.Meter)?.StoreProbes();
             heldProbe = null;
             if (continuityAudio != null) continuityAudio.Stop();
         }
@@ -191,6 +233,7 @@ namespace EcoElectry.Unity.Survival
 
             if (hit.Kind == InspectionPreview.TargetKind.Probe)
             {
+                driverEquipped = false;
                 var probe = (MeterProbe)hit.Index;
                 repair.Meter.Lift(probe);
                 heldProbe = heldProbe == probe ? null : probe;
@@ -219,7 +262,11 @@ namespace EcoElectry.Unity.Survival
                     else repairFeedback = "Retira la tapa y revisa los fusibles.";
                     break;
                 case InspectionPreview.TargetKind.Cover:
-                    if (repair.TryMoveCover()) preview.MoveCover(repair);
+                    if (repair.TryMoveCover())
+                    {
+                        driverEquipped = false;
+                        preview.MoveCover(repair);
+                    }
                     else repairFeedback = repair.CoverOn ? "Retira los cuatro tornillos para liberar la tapa." :
                         "Monta los tres fusibles compatibles y comprobados antes de cerrar.";
                     break;
@@ -251,13 +298,23 @@ namespace EcoElectry.Unity.Survival
         private void StageWorkshopFuse()
         {
             if (preview.IsMovingRepairPart) return;
-            if (repair.Position(FuseRepair.SlotCount) == FusePosition.World && !repair.TryUseWorkshopFuse())
+            if (repair.Position(FuseRepair.SlotCount) == FusePosition.World && !TryStageSpare())
             {
                 repairFeedback = "Comprueba el fusible abierto con el multímetro antes de preparar el repuesto.";
                 return;
             }
             fieldEquipment?.SyncFieldFuses();
             SelectFuse(FuseRepair.SlotCount);
+        }
+
+        private Levels.WorkshopInventory.Item MeasuredSpare => fieldEquipment?.Inventory.Items
+            .FirstOrDefault(item => item.FuseReading == true && item.Fuse?.Reference == repair.Spare.Reference);
+
+        private bool TryStageSpare()
+        {
+            var spare = MeasuredSpare;
+            if (spare == null) return repair.TryUseWorkshopFuse();
+            return repair.TryUseMeasuredSpare(spare.Fuse) && fieldEquipment.Inventory.Remove(spare.Id);
         }
 
         private void MountFuse(int slot)

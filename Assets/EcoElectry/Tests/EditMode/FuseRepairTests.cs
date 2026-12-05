@@ -36,6 +36,38 @@ namespace EcoElectry.Tests.EditMode
             Assert.That(repair.Meter.Display, Is.EqualTo(expected));
         }
 
+        [TestCase(true, MeterDisplay.Continuity)]
+        [TestCase(false, MeterDisplay.OpenCircuit)]
+        public void LooseFuseOnlyRevealsItsConditionAcrossOppositeTerminals(bool conducts, MeterDisplay display)
+        {
+            bool? reading = null;
+            var meter = new FuseMeter(new FuseCartridge("aula-1", "F-02", conducts), value => reading = value);
+            meter.SetMode(MeterMode.Continuity);
+            Assert.That(meter.TryContact(MeterProbe.Black, 0, 0));
+            Assert.That(meter.TryContact(MeterProbe.Red, 0, 0));
+            Assert.That(reading, Is.Null);
+            Assert.That(meter.Display, Is.EqualTo(MeterDisplay.SameTerminal));
+            Assert.That(meter.TryContact(MeterProbe.Red, 0, 1));
+            Assert.That(meter.Display, Is.EqualTo(display));
+            Assert.That(reading, Is.EqualTo(conducts));
+        }
+
+        [Test]
+        public void ClassroomSpareRetainsTheInventoryReadingWhenMovedToTheBench()
+        {
+            var session = NewSession();
+            var repair = Create(session);
+            var spare = new FuseCartridge("aula-1", "F-02", true);
+            session.CutSupply();
+            Open(repair);
+            Measure(repair, 1, MeterDisplay.OpenCircuit);
+            Assert.That(repair.TryUseMeasuredSpare(new FuseCartridge("aula-2", "F-02", false)), Is.False);
+            Assert.That(repair.TryUseMeasuredSpare(spare), Is.True);
+            Assert.That(repair.TryMoveToBench(FuseRepair.SlotCount), Is.True);
+            Assert.That(repair.TryMount(1), Is.EqualTo(FuseMountResult.Mounted));
+            Assert.That(session.WorkshopFuseCount, Is.Zero);
+        }
+
         [Test]
         public void UsesCarriedFuseAtWorkbenchAfterDiagnosisWithoutReadingTheSupplyNote()
         {

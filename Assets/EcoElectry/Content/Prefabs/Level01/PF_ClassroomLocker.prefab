@@ -345,7 +345,6 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
   fuseSocket: {fileID: 8353926834345635632}
-  damagedCeramic: {fileID: 2100000, guid: 869b3c0969963f54e9e156ddcc92e016, type: 2}
   frontPanel: {fileID: 6344073511819576223}
 --- !u!114 &1858341112449111921
 MonoBehaviour:

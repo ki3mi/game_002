@@ -22,3 +22,5 @@ MonoBehaviour:
   concreteStep: {fileID: 8300000, guid: 90b16c16cf3c3bd4f8ef4bcf973ac96f, type: 3}
   grassStep: {fileID: 8300000, guid: def17523ad746e347a179a95661c0267, type: 3}
   vhsInsert: {fileID: 8300000, guid: ee19b6d6a111eff4abec28e0836a91a1, type: 3}
+  maleSprintBreath: {fileID: 8300000, guid: cc025dcdc442a2d44877220968870a53, type: 3}
+  femaleSprintBreath: {fileID: 8300000, guid: 3286b94f24ed417479b6ed4d2ed00218, type: 3}

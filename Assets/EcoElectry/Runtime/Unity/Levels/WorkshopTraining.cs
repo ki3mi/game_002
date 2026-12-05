@@ -174,7 +174,7 @@ namespace EcoElectry.Unity.Levels
                 string id = item.Id;
                 GameObject model = kit.PreviewModel(item);
                 item.Equip = id == "linterna" ? () => owner.SetWorkshopFlashlightHeld(!owner.WorkshopFlashlightHeld) :
-                    id == "interruptor" || item.Visual != null ? () => kit.ToggleTool(id,model) : null;
+                    id == "interruptor" || item.Visual != null && item.Fuse == null ? () => kit.ToggleTool(id,model) : null;
                 if (id == state.Tool && model != null)
                 {
                     kit.heldToolId = id;
@@ -734,6 +734,8 @@ namespace EcoElectry.Unity.Levels
             SetInventory(false);
             survival.InspectWorkshopFlashlight();
         }
+
+        internal void InspectFuse(WorkshopInventory.Item item) => survival.InspectInventoryFuse(item);
 
         internal void ToggleModule()
         {

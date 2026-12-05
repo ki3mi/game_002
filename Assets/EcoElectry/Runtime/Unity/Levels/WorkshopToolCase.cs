@@ -104,7 +104,7 @@ namespace EcoElectry.Unity.Levels
             help = Label(detail, "", 6, 73, 425, 64, 21, Paper);
             equip = Control(detail, "", 3, 10, 208, 53, true, Toggle);
             equipLabel = equip.GetComponentInChildren<Text>();
-            inspect = Control(detail, "Abrir compartimento", 220, 10, 218, 53, false, owner.OpenFlashlight);
+            inspect = Control(detail, "Abrir compartimento", 220, 10, 218, 53, false, InspectSelected);
 
             root.gameObject.SetActive(false);
         }
@@ -229,6 +229,12 @@ namespace EcoElectry.Unity.Levels
             if (selected != null && owner.Inventory.TryEquip(selected.Id)) UpdateDetails();
         }
 
+        private void InspectSelected()
+        {
+            if (selected?.Fuse != null) owner.InspectFuse(selected);
+            else owner.OpenFlashlight();
+        }
+
         private void UpdateDetails()
         {
             string id = selected?.Id;
@@ -236,7 +242,7 @@ namespace EcoElectry.Unity.Levels
             name.text = selected?.Label ?? "Estuche vacío";
             status.text = selected == null ? "" : equipped ? "Equipado" : id == "camara" ?
                 "Pendiente de montar en el casco" : selected.Equip != null ? "Guardado" : $"Cantidad · {selected.Quantity}";
-            help.text = id switch
+            help.text = selected?.Fuse != null ? "Comprueba la continuidad con el multímetro." : id switch
             {
                 "linterna" => "F equipa la linterna y controla el haz. Abre el compartimento para colocar o medir baterías.",
                 "interruptor" => "Equípalo y apunta al riel libre. El fantasma verde indica dónde puedes anclarlo con E.",
@@ -250,7 +256,8 @@ namespace EcoElectry.Unity.Levels
             };
             equip.gameObject.SetActive(selected?.Equip != null);
             equipLabel.text = equipped ? "Guardar en estuche" : "Equipar en mano";
-            inspect.gameObject.SetActive(id == "linterna");
+            inspect.gameObject.SetActive(id == "linterna" || selected?.Fuse != null);
+            inspect.GetComponentInChildren<Text>(true).text = selected?.Fuse != null ? "Medir fusible" : "Abrir compartimento";
         }
 
         internal void Dispose()

@@ -17,6 +17,7 @@ namespace EcoElectry.Unity
         [SerializeField] internal AudioClip concreteStep;
         [SerializeField] internal AudioClip grassStep;
         [SerializeField] internal AudioClip vhsInsert;
+        [SerializeField] internal AudioClip maleSprintBreath, femaleSprintBreath;
 
         public static void PlayDoor(Transform doorAnchor) => Play(doorAnchor, Shared?.door, .65f, 8f);
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using EcoElectry.Application.Survival;
 using UnityEngine;
 
 namespace EcoElectry.Unity.Levels
@@ -16,6 +17,8 @@ namespace EcoElectry.Unity.Levels
             public GameObject Visual { get; internal set; }
             internal int PerSlot { get; }
             internal Action Equip { get; set; }
+            internal FuseCartridge Fuse { get; set; }
+            internal bool? FuseReading { get; set; }
 
             internal Item(string id, string label, WorkshopItemSize size, int quantity, int perSlot, Action equip, GameObject visual)
             {
@@ -31,6 +34,13 @@ namespace EcoElectry.Unity.Levels
 
         private readonly Dictionary<string, Item> items = new(StringComparer.Ordinal);
         public IEnumerable<Item> Items => items.Values;
+        internal bool TryStoreFuse(FuseCartridge cartridge, GameObject model)
+        {
+            if (items.ContainsKey(cartridge.Id) ||
+                !TryStore(cartridge.Id, $"Fusible {cartridge.Reference}", WorkshopItemSize.Pocket, visual: model)) return false;
+            items[cartridge.Id].Fuse = cartridge;
+            return true;
+        }
         internal int Count(string id) => items.TryGetValue(id, out Item item) ? item.Quantity : 0;
 
         internal void TrySetFieldVisual(string id, GameObject visual, Action equip)
