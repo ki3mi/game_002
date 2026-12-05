@@ -146,6 +146,37 @@ MonoBehaviour:
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
+--- !u!114 &-6432837980128309692
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0ceb17b2e9d5b34eb292c4f77ffbcb2, type: 3}
+  m_Name: SchoolAtmosphere
+  m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Rendering.SchoolAtmosphere
+  active: 1
+  scattering:
+    m_OverrideState: 1
+    m_Value: 0.0038
+  airborneDust:
+    m_OverrideState: 1
+    m_Value: 0.65
+  glare:
+    m_OverrideState: 1
+    m_Value: 0.19
+  distanceHaze:
+    m_OverrideState: 1
+    m_Value: 0.07
+  adaptationEV:
+    m_OverrideState: 1
+    m_Value: 0.13
+  bloomBoost:
+    m_OverrideState: 1
+    m_Value: 0.055
 --- !u!114 &-6335409530604852063
 MonoBehaviour:
   m_ObjectHideFlags: 3
@@ -379,6 +410,9 @@ MonoBehaviour:
   highQualityFiltering:
     m_OverrideState: 1
     m_Value: 0
+  filter:
+    m_OverrideState: 1
+    m_Value: 0
   downscale:
     m_OverrideState: 1
     m_Value: 0
@@ -465,6 +499,7 @@ MonoBehaviour:
   - {fileID: -6288072647309666549}
   - {fileID: 7518938298396184218}
   - {fileID: -1410297666881709256}
+  - {fileID: -6432837980128309692}
 --- !u!114 &853819529557874667
 MonoBehaviour:
   m_ObjectHideFlags: 3

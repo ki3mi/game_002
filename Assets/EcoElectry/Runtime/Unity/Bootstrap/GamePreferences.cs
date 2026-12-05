@@ -9,6 +9,18 @@ namespace EcoElectry.Unity.Bootstrap
         internal const string Music = "MusicVolume";
         internal const string Window = "WindowMode";
         internal const string FrameRate = "FrameRate";
+        internal const string AtmosphereQuality = "LightingQuality";
+        internal static int DefaultLighting => !SystemInfo.graphicsDeviceVendor.ToLowerInvariant().Contains("intel") &&
+            SystemInfo.graphicsMemorySize >= 4096 && !UnityEngine.Application.isMobilePlatform ? 2 : 1;
+        private static int lighting = -1;
+        internal static int Lighting
+        {
+            get
+            {
+                if (lighting < 0) lighting = Mathf.Clamp(Read(AtmosphereQuality, DefaultLighting), 0, 2);
+                return lighting;
+            }
+        }
         internal const string Grain = "FilmGrain";
         internal const string Movement = "ReducedMotion";
         internal const string Anomalies = "Atmosphere";
@@ -27,6 +39,7 @@ namespace EcoElectry.Unity.Bootstrap
         {
             PlayerPrefs.SetInt(Prefix + key, value);
             PlayerPrefs.Save();
+            if (key == AtmosphereQuality) lighting = Mathf.Clamp(value, 0, 2);
             if (key == Window || key == FrameRate) ApplyGraphics();
         }
 
@@ -40,6 +53,7 @@ namespace EcoElectry.Unity.Bootstrap
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Apply()
         {
+            lighting = -1;
             AudioListener.volume = Mathf.Clamp01(Read(Master, 1f));
             ApplyGraphics();
         }

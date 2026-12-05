@@ -44,66 +44,19 @@ Shader "EcoElectry/First Person Body Dither"
             #define REQUIRES_WORLD_SPACE_POS_INTERPOLATOR
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
-            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Random.hlsl"
-
-            float4 _BodyLeftShoulder;
-            float4 _BodyRightShoulder;
-            float4 _BodyLeftElbow;
-            float4 _BodyRightElbow;
-            float4 _BodyForward;
-            float _BodyLining;
-            float _CabinBody;
-            float4 _BodyLeftWrist;
-            float4 _BodyRightWrist;
-
-            float ArmCoverage(float3 fromShoulder, float3 axis)
-            {
-                float along = dot(fromShoulder, axis) / max(dot(axis, axis), .0001);
-                float3 nearest = fromShoulder - axis * clamp(along, -.16, 1.36);
-                return 1.0 - smoothstep(.083, .13, length(nearest));
-            }
+            #include "FirstPersonCoverage.hlsl"
 
             void FirstPersonFragment(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC,
                 out half4 color : SV_Target0)
             {
-                float3 viewPosition = TransformWorldToView(input.positionWS);
-                float down = smoothstep(.38, .84, UNITY_MATRIX_V[2].y);
-                float depth = -viewPosition.z;
-                float threshold = max(.001, InterleavedGradientNoise(floor(input.positionCS.xy), 0));
+                float rim = ClipBodyAtCamera(input);
                 half3 shadow = SRGBToLinear(half3(.095h, .095h, .095h));
                 if (_BodyLining > .5)
                 {
-                    float rim = smoothstep(.29, .5, length(input.uv - .5));
-                    if (_CabinBody > .5)
-                        clip(smoothstep(.17, .22, depth) * (1.0 - rim * .16) - threshold);
-                    else if (_BodyLining < 1.5)
-                        clip(smoothstep(.030, .055, depth) * (1.0 - rim * .12) - threshold);
                     half3 lining = SRGBToLinear(half3(.105h, .118h, .145h));
                     color = half4(lerp(lining, shadow, _CabinBody) * lerp(.90h, 1.h, rim), 1.h);
                     return;
                 }
-                float3 left = input.positionWS - _BodyLeftShoulder.xyz;
-                float3 right = input.positionWS - _BodyRightShoulder.xyz;
-                float3 fromShoulderCenter = (left + right) * .5;
-                float3 acrossShoulders = SafeNormalize(_BodyRightShoulder.xyz - _BodyLeftShoulder.xyz);
-                float outerArm = smoothstep(.123, .16, abs(dot(fromShoulderCenter, acrossShoulders)));
-                float arm = max(ArmCoverage(left, _BodyLeftElbow.xyz - _BodyLeftShoulder.xyz),
-                    ArmCoverage(right, _BodyRightElbow.xyz - _BodyRightShoulder.xyz)) * outerArm;
-                float forearm = max(ArmCoverage(input.positionWS - _BodyLeftElbow.xyz, _BodyLeftWrist.xyz - _BodyLeftElbow.xyz),
-                    ArmCoverage(input.positionWS - _BodyRightElbow.xyz, _BodyRightWrist.xyz - _BodyRightElbow.xyz));
-                arm = smoothstep(.18, .65, max(arm, forearm));
-                float central = 1.0 - smoothstep(.075, .19, abs(viewPosition.x));
-                float shoulderBand = smoothstep(-.20, -.065, fromShoulderCenter.y);
-                // The backward weight transfer can bring the chest forward under a steep view.
-                float3 fromShouldersToEye = GetCameraPositionWS() - (input.positionWS - fromShoulderCenter);
-                float eyeFront = dot(fromShouldersToEye, _BodyForward.xyz);
-                float overCollar = 1.0 - smoothstep(.095, .25, eyeFront);
-                float cutoff = .075 + down * central * shoulderBand * (.075 + .09 * overCollar * (1.0 - _CabinBody));
-                half coverage = lerp(smoothstep(cutoff, cutoff + .04, depth), smoothstep(.035, .065, depth), arm);
-                // Clear the seat-side body near the fixed camera while keeping the arms visible on the wheel.
-                float cabinCoverage = lerp(smoothstep(.34, .42, depth), smoothstep(.105, .18, depth), arm);
-                coverage *= lerp(1.0, cabinCoverage, _CabinBody);
-                clip(coverage - threshold);
                 // A crossing camera sees the inside of the garment as opaque shadow.
                 if (!IS_FRONT_VFACE(face, true, false))
                 {
@@ -111,6 +64,61 @@ Shader "EcoElectry/First Person Body Dither"
                     return;
                 }
                 LitPassFragment(input, color);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode"="DepthOnly" }
+            Cull Off ZWrite On
+            ColorMask R
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex LitPassVertex
+            #pragma fragment BodyDepth
+            #define REQUIRES_WORLD_SPACE_POS_INTERPOLATOR
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
+            #include "FirstPersonCoverage.hlsl"
+            half BodyDepth(Varyings input) : SV_Target
+            {
+                ClipBodyAtCamera(input);
+                return input.positionCS.z;
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "DepthNormalsOnly"
+            Tags { "LightMode"="DepthNormalsOnly" }
+            Cull Off ZWrite On
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex LitPassVertex
+            #pragma fragment BodyDepth
+            #define REQUIRES_WORLD_SPACE_POS_INTERPOLATOR
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
+            #include "FirstPersonCoverage.hlsl"
+            void BodyDepth(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC, out half4 normal : SV_Target0
+                #ifdef _WRITE_RENDERING_LAYERS
+                , out uint layers : SV_Target1
+                #endif
+            )
+            {
+                ClipBodyAtCamera(input);
+                float3 n = normalize(input.normalWS) * IS_FRONT_VFACE(face, 1, -1);
+                #if defined(_GBUFFER_NORMALS_OCT)
+                normal = half4(PackFloat2To888(saturate(PackNormalOctQuadEncode(n)*.5+.5)),0);
+                #else
+                normal = half4(n,0);
+                #endif
+                #ifdef _WRITE_RENDERING_LAYERS
+                layers = EncodeMeshRenderingLayer();
+                #endif
             }
             ENDHLSL
         }

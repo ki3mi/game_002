@@ -211,6 +211,7 @@ namespace EcoElectry.Unity.Player
 
         private void OnEnable()
         {
+            if (view && flashlight) Rendering.SchoolAtmosphereFeature.Bind(view, flashlight);
             move?.Enable();
             if (schoolAmbience != null)
             {
@@ -228,6 +229,7 @@ namespace EcoElectry.Unity.Player
 
         private void OnDisable()
         {
+            Rendering.SchoolAtmosphereFeature.Unbind(view, flashlight);
             move?.Disable();
             look?.Disable();
             sprint?.Disable();
