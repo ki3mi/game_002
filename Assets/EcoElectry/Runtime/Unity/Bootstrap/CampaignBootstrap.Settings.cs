@@ -28,7 +28,9 @@ namespace EcoElectry.Unity.Bootstrap
                         Screen.fullScreenMode == FullScreenMode.Windowed ? 1 : 0, "Pantalla completa", "Ventana");
                     Choice(sheet, 324, "Límite de cuadros", GamePreferences.FrameRate, 0, "Según monitor", "30 FPS", "60 FPS", "120 FPS", "Sin límite");
                     Choice(sheet, 231, "Grano en primera persona", GamePreferences.Grain, 0, "Según la escena", "Apagado", "25 %", "50 %", "75 %", "100 %");
-                    SheetText(sheet, "El grano se aplica al entrar en una escena.", 66, 168, 463, 42, 18);
+                    Choice(sheet, 143, "Iluminación", GamePreferences.AtmosphereQuality, GamePreferences.DefaultLighting,
+                        "Original", "Ligera", "Alta");
+                    SheetText(sheet, "El grano se aplica al entrar en una escena.", 66, 90, 463, 42, 18);
                     break;
                 case SettingsSection.Gameplay:
                     Choice(sheet, 417, "Waypoints del tutorial", GamePreferences.Guidance, 1, "Ocultos", "Visibles");

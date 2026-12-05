@@ -13529,7 +13529,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &183956409 stripped
 MonoBehaviour:
@@ -13540,7 +13540,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &183956410 stripped
 MonoBehaviour:
@@ -13551,7 +13551,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!1 &187644992
 GameObject:
@@ -19617,7 +19617,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &273499145 stripped
 MonoBehaviour:
@@ -19628,7 +19628,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &273499146 stripped
 MonoBehaviour:
@@ -19639,7 +19639,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!1 &275337422
 GameObject:
@@ -41154,8 +41154,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 535255520}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.65, z: 0}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: 0, y: 1.6499996, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -62636,7 +62636,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &821340695 stripped
 MonoBehaviour:
@@ -62647,7 +62647,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &821340696 stripped
 MonoBehaviour:
@@ -62658,7 +62658,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!1 &823473019
 GameObject:
@@ -77150,7 +77150,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &1034302355 stripped
 MonoBehaviour:
@@ -77161,7 +77161,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &1034302356 stripped
 MonoBehaviour:
@@ -77172,7 +77172,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!1 &1035384909
 GameObject:
@@ -82469,7 +82469,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &1096388829 stripped
 MonoBehaviour:
@@ -82480,7 +82480,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!114 &1096388830 stripped
 MonoBehaviour:
@@ -82491,7 +82491,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 77b21de3716c08145844f6d777ac48f7, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: EcoElectry.Unity::EcoElectry.Unity.Survival.FuseSearchDrawer
 --- !u!1 &1097392679
 GameObject:
@@ -117299,6 +117299,71 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1542665514}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &1544721243
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1544721245}
+  - component: {fileID: 1544721244}
+  m_Layer: 0
+  m_Name: "Reflejos \xB7 Pasillo"
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!215 &1544721244
+ReflectionProbe:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1544721243}
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Type: 0
+  m_Mode: 2
+  m_RefreshMode: 0
+  m_TimeSlicingMode: 0
+  m_Resolution: 128
+  m_UpdateFrequency: 0
+  m_BoxSize: {x: 3.35, y: 3.8, z: 20}
+  m_BoxOffset: {x: 0, y: 0, z: 0}
+  m_NearClip: 0.08
+  m_FarClip: 22
+  m_ShadowDistance: 100
+  m_ClearFlags: 2
+  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 1}
+  m_CullingMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_IntensityMultiplier: 0.65
+  m_BlendDistance: 0.34
+  m_HDR: 1
+  m_BoxProjection: 1
+  m_RenderDynamicObjects: 0
+  m_UseOcclusionCulling: 1
+  m_Importance: 2
+  m_CustomBakedTexture: {fileID: 8900000, guid: a6fe708a1dd607146957a67124cac527, type: 3}
+--- !u!4 &1544721245
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1544721243}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 220, y: 15.95, z: 3474.5}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1544948193
 GameObject:
   m_ObjectHideFlags: 0
@@ -119365,6 +119430,71 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1571269719}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &1572607845
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1572607847}
+  - component: {fileID: 1572607846}
+  m_Layer: 0
+  m_Name: "Reflejos \xB7 Limpieza"
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!215 &1572607846
+ReflectionProbe:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1572607845}
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Type: 0
+  m_Mode: 2
+  m_RefreshMode: 0
+  m_TimeSlicingMode: 0
+  m_Resolution: 128
+  m_UpdateFrequency: 0
+  m_BoxSize: {x: 3.8, y: 4.2, z: 3.65}
+  m_BoxOffset: {x: 0, y: 0, z: 0}
+  m_NearClip: 0.08
+  m_FarClip: 22
+  m_ShadowDistance: 100
+  m_ClearFlags: 2
+  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 1}
+  m_CullingMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_IntensityMultiplier: 0.65
+  m_BlendDistance: 0.34
+  m_HDR: 1
+  m_BoxProjection: 1
+  m_RenderDynamicObjects: 0
+  m_UseOcclusionCulling: 1
+  m_Importance: 2
+  m_CustomBakedTexture: {fileID: 8900000, guid: e6b3d379eec1b6840a1a2d5c549269fe, type: 3}
+--- !u!4 &1572607847
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1572607845}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 216.36, y: 15.8, z: 3474.11}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1574275688
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -296557,3 +296687,5 @@ SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
   - {fileID: 343959619}
+  - {fileID: 1572607847}
+  - {fileID: 1544721245}
